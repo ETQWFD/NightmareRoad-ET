@@ -1,12 +1,12 @@
 {
-  "versionCode": 335,
-  "versionName": "4.0.0-et.260",
-  "title": "Nightmare Road-ET et.260（335）：模型导入恢复 + 加固",
-  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v335-et.260/NightmareRoad-ET.apk",
-  "size": 165689744,
-  "sha256": "83a463c3dd4d94335136c427d8280d4e60b7cc38fc78d61faa6cf1f8ad93a65d",
-  "releaseNotes": "最新版本 et.260（335）\n\n本次更新：\n1) 恢复第三方模型导入：本地文件、链接、NPU 压缩包三个入口全部可用。\n2) 修复导入后被拦掉、列表不显示、导入后无法使用的问题。\n3) 模型包解压过滤可执行与脚本文件（apk/dex/so/sh/exe/js/bat/zip 等），只允许模型数据落盘。\n4) 链接导入只允许 https，拒绝 localhost 与内网地址，跳转逐跳校验，堵住反向注入和内网探测。\n5) 新增跨应用导入：文件管理器或其他应用“打开/分享” .safetensors 直接进入导入转换。\n6) 未成年人保护规则保持不变。\n\n构建校验：basicRelease 单包 arm64-v8a / armeabi-v7a / x86_64；ET 证书签名；versionCode 335 / 4.0.0-et.260。覆盖安装即可，模型、账号、收藏不受影响。",
-  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v335-et.260/NightmareRoad-ET.apk",
+  "versionCode": 336,
+  "versionName": "4.0.0-et.261",
+  "title": "Nightmare Road-ET et.261（336）：登录重做 + 切换账号",
+  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v336-et.261/NightmareRoad-ET.apk",
+  "size": 165703732,
+  "sha256": "b8f5ab130f6da757ed8a90a24a5d1baa804451c4cc091e1656ed184d41f9fc3d",
+  "releaseNotes": "最新版本 et.261（336）\n\n本次更新：\n1) 登录重做：弹窗改为「令牌 / 一键授权 / 邮箱」三个可切换标签，默认令牌登录，GitHub 令牌输入框在第一屏，不再被遮挡。\n2) 弹窗可滚动、最高 430dp，输入框不会再被顶出屏幕。\n3) 新增「切换账号」，GitHub / Gitee 平台随时切换。\n4) 长说明、OAuth 高级项、手动回跳、仓库改填全部折叠，默认不占版面。\n5) 已登录面板合并额度/提取/批量上传到「更多」，不再撑爆弹窗。\n6) 生成侧内容限制开关仍默认关闭；参数范围 512–2048、1–50 步、CFG 1–30、1–10 张；未成年人保护规则不变。\n\n构建校验：basicRelease 单包 arm64-v8a / armeabi-v7a / x86_64；ET 证书签名；versionCode 336 / 4.0.0-et.261。覆盖安装即可。",
+  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v336-et.261/NightmareRoad-ET.apk",
   "force": false,
   "mustUpdate": false
 }
