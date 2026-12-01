@@ -1,12 +1,12 @@
 {
-  "versionCode": 337,
-  "versionName": "4.0.0-et.262",
-  "title": "NIGTM et.262（337）：改名 NIGTM + 极简新图标",
-  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v337-et.262/NightmareRoad-ET.apk",
-  "size": 165703900,
-  "sha256": "28449945974b000b02a9efbf9bcc91e0167ac5eba7b71b7dcfbbe8f6a11db271",
-  "releaseNotes": "最新版本 et.262（337）\n\n本次更新：\n1) 应用名改为简称 NIGTM，桌面图标下显示 NIGTM（全语言）。\n2) 启动图标重做：深色渐变底 + 极简 N 字标，去掉原图标中的 E/T 笔画与装饰星。\n3) 图标改为自适应矢量，圆形/方形/圆角遮罩下都不裁切、不变形。\n4) 修复图片社区入口与通知小图标沿用黑色 PNG、在深色主题下显示成黑块的问题，改为可变色矢量图标。\n5) 官网 / PWA / iOS 图标同步换成新 N 字标。\n6) 其余功能与生成参数未改动。\n\n构建校验：basicRelease 单包 arm64-v8a / armeabi-v7a / x86_64；ET 证书签名；versionCode 337 / 4.0.0-et.262。覆盖安装即可。",
-  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v337-et.262/NightmareRoad-ET.apk",
+  "versionCode": 338,
+  "versionName": "4.0.0-et.263",
+  "title": "NIGTM et.263（338）：白底字标图标 + 图标可切换",
+  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v338-et.263/NightmareRoad-ET.apk",
+  "size": 165736328,
+  "sha256": "2b13521c65f26938f2ab8e73e80eb4e34304cb8fbc85f95e03db12676b38e8b1",
+  "releaseNotes": "最新版本 et.263（338）\n\n本次更新：\n1) 启动图标重做：白底 + 完整 NIGTM 字标，去掉了单字母 N，也没有任何 ET 字样。\n2) 设置新增「应用图标」：NIGTM 字标 / 经典 ET / 极简 N 三款历史图标可随时切换，桌面几秒内刷新。\n3) 图标切换走系统 activity-alias，升级后自动校正，不会出现两个入口或没有入口。\n4) 省电降温：图片社区、聊天页轮询改为仅页面可见时运行，切后台立即停止。\n5) 其余生成参数与功能未改动。\n\n构建校验：basicRelease 单包 arm64-v8a / armeabi-v7a / x86_64；ET 证书签名；versionCode 338 / 4.0.0-et.263。覆盖安装即可。",
+  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v338-et.263/NightmareRoad-ET.apk",
   "force": false,
   "mustUpdate": false
 }
