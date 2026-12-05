@@ -1,12 +1,12 @@
 {
-  "versionCode": 338,
-  "versionName": "4.0.0-et.263",
-  "title": "NIGTM et.263（338）：白底字标图标 + 图标可切换",
-  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v338-et.263/NightmareRoad-ET.apk",
-  "size": 165736328,
-  "sha256": "2b13521c65f26938f2ab8e73e80eb4e34304cb8fbc85f95e03db12676b38e8b1",
-  "releaseNotes": "最新版本 et.263（338）\n\n本次更新：\n1) 启动图标重做：白底 + 完整 NIGTM 字标，去掉了单字母 N，也没有任何 ET 字样。\n2) 设置新增「应用图标」：NIGTM 字标 / 经典 ET / 极简 N 三款历史图标可随时切换，桌面几秒内刷新。\n3) 图标切换走系统 activity-alias，升级后自动校正，不会出现两个入口或没有入口。\n4) 省电降温：图片社区、聊天页轮询改为仅页面可见时运行，切后台立即停止。\n5) 其余生成参数与功能未改动。\n\n构建校验：basicRelease 单包 arm64-v8a / armeabi-v7a / x86_64；ET 证书签名；versionCode 338 / 4.0.0-et.263。覆盖安装即可。",
-  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v338-et.263/NightmareRoad-ET.apk",
+  "versionCode": 339,
+  "versionName": "4.0.0-et.264",
+  "title": "NIGTM et.264（339）：图片社区秒开 + 预览更清晰",
+  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v339-et.264/NightmareRoad-ET.apk",
+  "size": 165740692,
+  "sha256": "7dc2eac1864504eeccf3465bd5009bcd1c9b80ba7ed689f6e428ce983508e663",
+  "releaseNotes": "最新版本 et.264（339）\n\n本次更新：\n1) 图片社区列表改为一次 index.json 拉全量，不再走 GitHub trees（未登录 60 次/小时限流，一限流就转圈）。\n2) 镜像顺序改为 gh-proxy → ghfast → jsDelivr → raw，不再优先撞国内不可达的 jsDelivr。\n3) 网格改用几十 KB 缩略图，原图只在点开预览时下载；一屏九宫格不再拉十几 MB PNG。\n4) 预览按 2048 解码、画布加高，放大不再糊。\n5) 首屏 12 张缩略图预取，滑到即有；Coil 强制磁盘缓存，滑回来直接命中。\n6) 新上传缩略图提升到 640px / JPEG 85。\n\n构建校验：basicRelease 单包 arm64-v8a / armeabi-v7a / x86_64；ET 证书签名；versionCode 339 / 4.0.0-et.264。覆盖安装即可。",
+  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v339-et.264/NightmareRoad-ET.apk",
   "force": false,
   "mustUpdate": false
 }
