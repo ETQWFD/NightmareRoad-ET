@@ -1,12 +1,12 @@
 {
-  "versionCode": 340,
-  "versionName": "4.0.0-et.265",
-  "title": "NIGTM et.265（340）：图片社区加载提速 + 画质修复",
-  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v340-et.265/NightmareRoad-ET.apk",
-  "size": 165740312,
-  "sha256": "3f5e7d7abe2240b1e1fae0abbaf3dff9506b87e55ec27be29953fdac257aeef2",
-  "releaseNotes": "最新版本 et.265（340）\n\n本次更新：\n1) 图片社区列表改为一次 index.json 拉全量，不再走 GitHub trees（未登录 60 次/小时限流，一限流就转圈）。\n2) 镜像顺序改为 gh-proxy → ghfast → jsDelivr → raw，不再优先撞国内不可达的 jsDelivr。\n3) 网格改用几十 KB 缩略图，原图只在点开预览时下载；一屏九宫格不再拉十几 MB PNG。\n4) 预览按 2048 解码、画布加高，放大不再糊。\n5) 首屏 12 张缩略图预取，滑到即有；Coil 强制磁盘缓存。\n6) 修复「保存到相册」把 1024/1280 原图强行插值放大到 7680 的假 8K：文件几十 MB 且更糊，现按原分辨率无损保存。\n7) 新上传缩略图提升到 640px / JPEG 85。\n\n构建校验：basicRelease 单包 arm64-v8a / armeabi-v7a / x86_64；ET 证书签名；versionCode 340 / 4.0.0-et.265。覆盖安装即可。",
-  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v340-et.265/NightmareRoad-ET.apk",
+  "versionCode": 341,
+  "versionName": "4.0.0-et.266",
+  "title": "Nightmare Road-ET et.266（341）：手机端全量修复 + 官网电脑版入口",
+  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v341-et.266/NightmareRoad-ET.apk",
+  "size": 165742376,
+  "sha256": "a3e64c6c13e14ea3c19083239106b84470ca174827364bd2a38b5d34a9adfee0",
+  "releaseNotes": "最新版本 et.266（341）\n\n本次更新：\n1) 修复桌面版 Release 占用 GitHub latest 后，安卓更新回退通道拿不到 APK 的问题：改为列最近 15 个 Release，跳过 desktop/草稿/无 APK，按本机 ABI 选安卓包。\n2) 图片社区镜像改为四路并发竞速（gh-proxy / ghfast / jsDelivr / raw），第一路挂起不再让用户干等 6–16 秒；索引、元数据、统计同样生效，并增加主仓 gallery/ 索引兜底。\n3) 安全修复：GitHub 令牌只发给 api.github.com，不再随社区图片请求发给第三方镜像。\n4) 文件管理器用 application/x-safetensors 分享模型时也能识别，不再误报“只支持 .safetensors”。\n5) 官网首页新增 Windows 电脑版下载按钮；安卓下载改为固定 v341 直链，历史版本列表过滤桌面 Release。\n\n构建校验：basicRelease 编译通过；全架构单包 arm64-v8a / armeabi-v7a / x86_64；ET 证书签名；versionCode 341 / 4.0.0-et.266。覆盖安装即可，模型、账号、收藏不受影响。",
+  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v341-et.266/NightmareRoad-ET.apk",
   "force": false,
   "mustUpdate": false
 }
