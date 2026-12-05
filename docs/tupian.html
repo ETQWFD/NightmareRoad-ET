@@ -128,17 +128,40 @@
 
   var all=[], shown=[];
 
-  function tryJson(urls, i){
-    i=i||0;
-    if(i>=urls.length) return Promise.reject(new Error("所有镜像均不可用"));
-    return fetch(urls[i],{cache:"no-store"}).then(function(r){
-      if(!r.ok) throw new Error("HTTP "+r.status);
-      return r.json();
-    }).catch(function(){ return tryJson(urls,i+1); });
+  /* 2026-12 加载提速：
+     1) 主仓库索引先到先渲染，旧仓库只做后台合并，不再让页面等它；
+     2) 四条镜像并发竞速 + 单条 3.5s 超时，谁先返回用谁，不再一条条排队；
+     3) 索引写入 localStorage，二次打开先用缓存秒出，再静默刷新。 */
+  var CACHE_KEY="et_gallery_index_v3";
+  function fetchJsonFast(url, ms){
+    return new Promise(function(resolve,reject){
+      var ctl=null, timer=null;
+      try{ ctl=new AbortController(); }catch(e){}
+      timer=setTimeout(function(){ if(ctl) ctl.abort(); reject(new Error("timeout")); }, ms||3500);
+      fetch(url,{cache:"no-store",signal:ctl?ctl.signal:undefined}).then(function(r){
+        clearTimeout(timer);
+        if(!r.ok) throw new Error("HTTP "+r.status);
+        return r.json();
+      }).then(resolve,function(e){clearTimeout(timer);reject(e);});
+    });
+  }
+  function raceJson(urls, ms){
+    return new Promise(function(resolve,reject){
+      var done=false, failed=0, total=urls.length;
+      urls.forEach(function(u){
+        fetchJsonFast(u, ms).then(function(j){
+          if(done) return; done=true; resolve(j);
+        }).catch(function(){
+          failed++;
+          if(!done && failed>=total){ done=true; reject(new Error("所有镜像均不可用")); }
+        });
+      });
+      setTimeout(function(){ if(!done){ done=true; reject(new Error("加载超时")); } }, (ms||3500)+600);
+    });
   }
 
   function loadSource(ix){
-    return tryJson(ix.urls).then(function(j){
+    return raceJson(ix.urls, 3500).then(function(j){
       var items=(j&&j.items)||[];
       return items.map(function(it){
         return {
@@ -160,24 +183,52 @@
     return out;
   }
 
+  function mergeItems(list){
+    var seen={}, out=[];
+    all.concat(list||[]).forEach(function(x){
+      if(!x||!x.path||seen[x.path]) return;
+      seen[x.path]=1; out.push(x);
+    });
+    out.sort(function(a,b){return (b.ts||0)-(a.ts||0);});
+    all=out;
+  }
+
+  function saveCache(){
+    try{
+      localStorage.setItem(CACHE_KEY, JSON.stringify({at:Date.now(), items:all.slice(0,400)}));
+    }catch(e){}
+  }
+  function readCache(){
+    try{
+      var raw=localStorage.getItem(CACHE_KEY); if(!raw) return null;
+      var j=JSON.parse(raw); if(!j||!j.items||!j.items.length) return null;
+      if(Date.now()-(j.at||0)>24*3600*1000) return null;
+      return j.items;
+    }catch(e){ return null; }
+  }
+
   function load(){
-    $("status").textContent="加载中…";
-    $("grid").innerHTML="";
-    Promise.all(INDEXES.map(loadSource)).then(function(parts){
-      var seen={}, merged=[];
-      parts.forEach(function(list){
-        list.forEach(function(it){
-          if(seen[it.path]) return;
-          seen[it.path]=1; merged.push(it);
-        });
-      });
-      all=merged.sort(function(a,b){return (b.ts||0)-(a.ts||0);});
+    var cached=readCache();
+    if(cached){
+      all=cached;
       fillAuthors();
       render();
-      if(!all.length) $("status").textContent="社区暂无图片。";
-    }).catch(function(e){
-      $("grid").innerHTML='<div class="empty">加载失败：'+esc(e.message||e)+'</div>';
-      $("status").textContent="";
+      $("status").textContent="已缓存 "+all.length+" 张 · 正在后台刷新…";
+    }else{
+      $("status").textContent="加载中…";
+      $("grid").innerHTML="";
+    }
+    var rendered=false;
+    // 主仓库优先，旧仓库并行但绝不阻塞首屏
+    loadSource(INDEXES[0]).then(function(items){
+      if(items.length){ mergeItems(items); rendered=true; }
+      fillAuthors(); render(); saveCache();
+      if(items.length) $("status").textContent="共 "+all.length+" 张。";
+    });
+    loadSource(INDEXES[1]).then(function(items){
+      if(items.length){ mergeItems(items); fillAuthors(); render(); saveCache(); }
+      if(all.length) $("status").textContent="共 "+all.length+" 张。";
+      else if(!rendered) $("status").textContent="社区暂无图片。";
     });
   }
 
