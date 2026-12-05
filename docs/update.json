@@ -1,12 +1,12 @@
 {
-  "versionCode": 339,
-  "versionName": "4.0.0-et.264",
-  "title": "NIGTM et.264（339）：图片社区秒开 + 预览更清晰",
-  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v339-et.264/NightmareRoad-ET.apk",
-  "size": 165740692,
-  "sha256": "7dc2eac1864504eeccf3465bd5009bcd1c9b80ba7ed689f6e428ce983508e663",
-  "releaseNotes": "最新版本 et.264（339）\n\n本次更新：\n1) 图片社区列表改为一次 index.json 拉全量，不再走 GitHub trees（未登录 60 次/小时限流，一限流就转圈）。\n2) 镜像顺序改为 gh-proxy → ghfast → jsDelivr → raw，不再优先撞国内不可达的 jsDelivr。\n3) 网格改用几十 KB 缩略图，原图只在点开预览时下载；一屏九宫格不再拉十几 MB PNG。\n4) 预览按 2048 解码、画布加高，放大不再糊。\n5) 首屏 12 张缩略图预取，滑到即有；Coil 强制磁盘缓存，滑回来直接命中。\n6) 新上传缩略图提升到 640px / JPEG 85。\n\n构建校验：basicRelease 单包 arm64-v8a / armeabi-v7a / x86_64；ET 证书签名；versionCode 339 / 4.0.0-et.264。覆盖安装即可。",
-  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v339-et.264/NightmareRoad-ET.apk",
+  "versionCode": 340,
+  "versionName": "4.0.0-et.265",
+  "title": "NIGTM et.265（340）：图片社区加载提速 + 画质修复",
+  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v340-et.265/NightmareRoad-ET.apk",
+  "size": 165740312,
+  "sha256": "3f5e7d7abe2240b1e1fae0abbaf3dff9506b87e55ec27be29953fdac257aeef2",
+  "releaseNotes": "最新版本 et.265（340）\n\n本次更新：\n1) 图片社区列表改为一次 index.json 拉全量，不再走 GitHub trees（未登录 60 次/小时限流，一限流就转圈）。\n2) 镜像顺序改为 gh-proxy → ghfast → jsDelivr → raw，不再优先撞国内不可达的 jsDelivr。\n3) 网格改用几十 KB 缩略图，原图只在点开预览时下载；一屏九宫格不再拉十几 MB PNG。\n4) 预览按 2048 解码、画布加高，放大不再糊。\n5) 首屏 12 张缩略图预取，滑到即有；Coil 强制磁盘缓存。\n6) 修复「保存到相册」把 1024/1280 原图强行插值放大到 7680 的假 8K：文件几十 MB 且更糊，现按原分辨率无损保存。\n7) 新上传缩略图提升到 640px / JPEG 85。\n\n构建校验：basicRelease 单包 arm64-v8a / armeabi-v7a / x86_64；ET 证书签名；versionCode 340 / 4.0.0-et.265。覆盖安装即可。",
+  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v340-et.265/NightmareRoad-ET.apk",
   "force": false,
   "mustUpdate": false
 }
