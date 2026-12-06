@@ -133,6 +133,22 @@ object FavoriteStore {
 
     fun contains(ctx: Context, item: String) = all(ctx).contains(item)
 
+    /** 本机缓存的服务端收藏数，进程被杀/刚收藏后 raw CDN 未刷新时兜底。 */
+    fun count(ctx: Context, name: String): Int = runCatching {
+        val raw = ctx.getSharedPreferences(P, Context.MODE_PRIVATE)
+            .getString("counts", "{}") ?: "{}"
+        org.json.JSONObject(raw).optInt(name, 0)
+    }.getOrDefault(0)
+
+    fun putCount(ctx: Context, name: String, count: Int) {
+        runCatching {
+            val sp = ctx.getSharedPreferences(P, Context.MODE_PRIVATE)
+            val obj = org.json.JSONObject(sp.getString("counts", "{}") ?: "{}")
+            obj.put(name, count.coerceAtLeast(0))
+            sp.edit().putString("counts", obj.toString()).apply()
+        }
+    }
+
     fun seenWarning(ctx: Context) =
         ctx.getSharedPreferences(P, Context.MODE_PRIVATE).getBoolean("warned", false)
     fun markWarned(ctx: Context) =
@@ -164,7 +180,9 @@ fun GalleryScreen(navController: NavController) {
         scope.launch {
             loading = true
             if (force) GalleryClient.invalidate()
-            items = GalleryClient.list(force)
+            items = GalleryClient.list(force).map {
+                it.copy(favoriteCount = maxOf(it.favoriteCount, FavoriteStore.count(ctx, it.name)))
+            }
             loading = false
         }
     }
@@ -178,8 +196,8 @@ fun GalleryScreen(navController: NavController) {
             loader.enqueue(
                 coil.request.ImageRequest.Builder(ctx)
                     .data(u)
-                    .size(480, 480)
-                    .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
+                    .size(720, 720)
+                    .bitmapConfig(android.graphics.Bitmap.Config.ARGB_8888)
                     .diskCachePolicy(coil.request.CachePolicy.ENABLED)
                     .build(),
             )
@@ -201,7 +219,9 @@ fun GalleryScreen(navController: NavController) {
                     GalleryClient.list(true)
                 }
                 if (fresh.size != items.size || fresh.map { it.name } != items.map { it.name }) {
-                    items = fresh
+                    items = fresh.map {
+                        it.copy(favoriteCount = maxOf(it.favoriteCount, FavoriteStore.count(ctx, it.name)))
+                    }
                 }
             }
         }
@@ -1487,7 +1507,9 @@ private fun PreviewDialog(
                 )
                 val favKey = "${item.name}|${item.author}|${item.ts}"
                 var fav by remember { mutableStateOf(FavoriteStore.contains(ctx, favKey)) }
-                var favCount by remember { mutableStateOf(item.favoriteCount) }
+                var favCount by remember {
+                    mutableStateOf(maxOf(item.favoriteCount, FavoriteStore.count(ctx, item.name)))
+                }
                 Text(
                     "♥ $favCount 人收藏 · ↓ ${item.downloadCount} 次下载 · 本月 ${item.monthDownloadCount} 次",
                     style = MaterialTheme.typography.labelSmall,
@@ -1499,6 +1521,7 @@ private fun PreviewDialog(
                     if (adding) FavoriteStore.add(ctx, favKey) else FavoriteStore.remove(ctx, favKey)
                     fav = adding
                     favCount = (favCount + if (adding) 1 else -1).coerceAtLeast(0)
+                    FavoriteStore.putCount(ctx, item.name, favCount)
                     onFavoriteChanged(favCount)
                     scope.launch {
                         val serverCount = try {
@@ -1506,6 +1529,7 @@ private fun PreviewDialog(
                         } catch (_: Exception) { null }
                         if (serverCount != null) {
                             favCount = serverCount
+                            FavoriteStore.putCount(ctx, item.name, serverCount)
                             onFavoriteChanged(serverCount)
                         } else {
                             // 未登录/网络失败：本机收藏保留，但告诉用户人数未上传。

@@ -178,7 +178,11 @@
 
   function chainsFor(item, thumb){
     var out=[];
-    if(thumb) item.src.base.forEach(function(b){ out.push(b+"/thumb/"+stemOf(item.path)+".jpg"); });
+    if(thumb){
+      // 老 Gallery 仓有 768px thumb2，优先；主仓 gallery/ 只有旧 thumb 兜底。
+      if(item.src.repo===OLD) item.src.base.forEach(function(b){ out.push(b+"/thumb2/"+stemOf(item.path)+".jpg"); });
+      item.src.base.forEach(function(b){ out.push(b+"/thumb/"+stemOf(item.path)+".jpg"); });
+    }
     item.src.base.forEach(function(b){ out.push(b+"/png/"+item.path); });
     return out;
   }
