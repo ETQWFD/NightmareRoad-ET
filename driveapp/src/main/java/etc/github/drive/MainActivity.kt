@@ -86,10 +86,13 @@ import java.util.Base64 as JBase64
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 状态栏跟着琉璃底走，不再出现截图里"上白下深"的割裂感
+        runCatching { window.statusBarColor = 0xFF171018.toInt() }
         setContent {
             // et.252：主题色可在网盘里自己换（5 套），深色跟随系统。
             var accent by remember { mutableStateOf(DrivePrefs.accent(this)) }
             val dark = androidx.compose.foundation.isSystemInDarkTheme()
+            DriveImages.init(this)
             MaterialTheme(colorScheme = driveScheme(dark, accent)) {
                 DriveRoot(
                     accent = accent,
@@ -413,12 +416,29 @@ private fun DriveScreen(
                         style = MaterialTheme.typography.titleMedium,
                     )
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Transparent,
+                    titleContentColor = Color.White,
+                    actionIconContentColor = Color.White,
+                ),
                 actions = {
-                    androidx.compose.material3.TextButton(onClick = { showAccent2 = true }) { Text("主题") }
-                    androidx.compose.material3.TextButton(onClick = { showHelp = true }) { Text("帮助") }
-                    IconButton(onClick = { refreshToken++ }) { Icon(Icons.Default.Refresh, "刷新") }
-                    OutlinedButton(onClick = { confirmLogout = true }, modifier = Modifier.padding(end = 8.dp)) { Text("退出") }
+                    androidx.compose.material3.TextButton(
+                        onClick = { showAccent2 = true },
+                        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = Color.White),
+                    ) { Text("主题") }
+                    androidx.compose.material3.TextButton(
+                        onClick = { showHelp = true },
+                        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = Color.White),
+                    ) { Text("帮助") }
+                    IconButton(onClick = { refreshToken++ }) {
+                        Icon(Icons.Default.Refresh, "刷新", tint = Color.White)
+                    }
+                    OutlinedButton(
+                        onClick = { confirmLogout = true },
+                        modifier = Modifier.padding(end = 8.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)),
+                    ) { Text("退出") }
                 },
             )
         },
@@ -526,10 +546,14 @@ private fun DriveScreen(
 
 @Composable
 private fun Thumb(email: String, img: DriveAccount.RemoteImage, onClick: () -> Unit) {
-    var bmp by remember(img.name) { mutableStateOf<Bitmap?>(null) }
+    var bmp by remember(img.name) { mutableStateOf(DriveImages.cached("t:${img.name}")) }
     LaunchedEffect(img.name) {
         bmp = withContext(Dispatchers.IO) {
-            fetchBytes("${DriveAccount.imagesDir(email)}/${img.name}")?.let { decodeBitmap(it, 400) }
+            DriveImages.bitmap(
+                "${DriveAccount.imagesDir(email)}/${img.name}",
+                "t_${img.name}",
+                320,
+            ) ?: fetchBytes("${DriveAccount.imagesDir(email)}/${img.name}")?.let { decodeBitmap(it, 320) }
         }
     }
     // 琉璃卡片：半透明填充 + 细白描边 + 载入时淡入放大
@@ -577,7 +601,8 @@ private fun ViewerDialog(
     var ty by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(img.name) {
         bytes = withContext(Dispatchers.IO) {
-            fetchBytes("${DriveAccount.imagesDir(email)}/${img.name}")
+            DriveImages.raw("${DriveAccount.imagesDir(email)}/${img.name}", "f_${img.name}")
+                ?: fetchBytes("${DriveAccount.imagesDir(email)}/${img.name}")
         }
         // 预览按原图解码（不降采样），配合缩放可以看到完整细节。
         bmp = bytes?.let {

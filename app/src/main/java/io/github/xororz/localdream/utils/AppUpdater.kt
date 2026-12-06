@@ -19,6 +19,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -58,8 +59,11 @@ object AppUpdater {
     // et.25: dual channel. GitHub (Pages + raw + releases) is authoritative;
     // Gitee mirror is only a fallback and a 404/unreachable Gitee must NOT fail
     // the check — any one channel being available is enough.
+    // 2026-12：桌面版和安卓版共用同一仓库，GitHub 的 /releases/latest 已经
+    // 指向 desktop-v4.0.0（里面没有 APK）。这里改成列最近 15 个 release，
+    // 跳过 desktop / 无 APK / 草稿，找 versionCode 最大的安卓包。
     private const val RELEASES_API =
-        "https://api.github.com/repos/ETQWFD/NightmareRoad-ET/releases/latest"
+        "https://api.github.com/repos/ETQWFD/NightmareRoad-ET/releases?per_page=15"
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -175,10 +179,23 @@ object AppUpdater {
     }
 
     private fun fetchLatestRelease(): UpdateInfo? {
-        val json = JSONObject(httpGet(RELEASES_API))
-        if (json.optBoolean("draft") || json.optBoolean("prerelease")) {
-            // Still honour an explicit prerelease channel if pointed here; keep simple.
+        val arr = JSONArray(httpGet(RELEASES_API))
+        var best: UpdateInfo? = null
+        for (i in 0 until arr.length()) {
+            val json = arr.optJSONObject(i) ?: continue
+            if (json.optBoolean("draft") || json.optBoolean("prerelease")) continue
+            val tag = json.optString("tag_name")
+            // 桌面版 release 也在同一仓库；它没有安卓 APK，绝不能当手机更新。
+            if (tag.contains("desktop", ignoreCase = true)) continue
+            val info = parseReleaseAsset(json) ?: continue
+            if (info.versionCode <= BuildConfig.VERSION_CODE) continue
+            if (best == null || info.versionCode > best.versionCode) best = info
         }
+        return best
+    }
+
+    /** 从一个 release JSON 里按本机 ABI 选安卓资产；没有 APK 返回 null。 */
+    private fun parseReleaseAsset(json: JSONObject): UpdateInfo? {
         // et.249：GitHub 是按名称排序返回资产的，"第一个 .apk"在本仓库里其实是
         // …-arm64.apk（"NightmareRoad-ET-arm64…" 字典序在 "NightmareRoad-ET.apk" 之前）。
         // 回退通道若真被触发，32 位机会拿到 arm64 包，安装直接 NO_MATCHING_ABIS。
@@ -193,9 +210,7 @@ object AppUpdater {
             ?.let { arr -> (0 until arr.length()).map { arr.getJSONObject(it) } }
             ?.filter {
                 val nm = it.optString("name")
-                // 只认主程序包：Release 里现在还有 NightmareDrive.apk（网盘），
-                // 它既不带架构后缀、又排在字母序最前，必须显式排除，
-                // 否则非 ARM 设备走回退通道会把网盘当主程序装上。
+                // 只认主程序包：Release 里还有 NightmareDrive.apk（网盘）和桌面 exe。
                 nm.endsWith(".apk", ignoreCase = true) &&
                     nm.startsWith("NightmareRoad-ET", ignoreCase = true)
             }
@@ -204,15 +219,11 @@ object AppUpdater {
         val asset = apks.firstOrNull {
             abiTag.isNotEmpty() && it.optString("name").contains(abiTag, ignoreCase = true)
         } ?: apks.firstOrNull { name ->
-            // 通用包：不含任何其它架构标记
             !name.optString("name").contains("arm64", true) &&
                 !name.optString("name").contains("v7a", true)
         } ?: apks.first()
         val tag = json.optString("tag_name").ifBlank { json.optString("name") }
-        // 原来 find() 取第一段数字：tag「et.248」会得到 248，而真实 versionCode 是 322，
-        // 248 > 322 永假 —— GitHub Releases 回退通道因此一直是死的（所有镜像都挂时
-        // 用户就再也收不到更新）。取 tag 里最大的数字串，并保证新 tag 形如
-        // v<versionCode>-et.<NNN>，回退通道才可靠。
+        // tag 形如 v<versionCode>-et.<NNN>；取最大数字串，避免把 et.248 当成 248。
         val code = Regex("\\d+").findAll(tag)
             .mapNotNull { it.value.toLongOrNull() }
             .maxOrNull() ?: 0L
@@ -223,7 +234,7 @@ object AppUpdater {
             apkUrl = asset.optString("browser_download_url"),
             sizeBytes = asset.optLong("size", 0L),
             title = json.optString("name"),
-        ).takeIf { it.versionCode > BuildConfig.VERSION_CODE && it.apkUrl.isNotBlank() }
+        ).takeIf { it.apkUrl.isNotBlank() }
     }
 
     /**

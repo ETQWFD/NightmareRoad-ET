@@ -56,6 +56,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.repeatOnLifecycle
 
 /**
  * Favorites are scoped per signed-in GitHub user, so two people sharing one
@@ -65,17 +66,50 @@ object FavoriteStore {
     private const val P = "gallery_fav"
     private const val LEGACY = "items"
 
-    fun owner(ctx: Context): String = runCatching {
-        io.github.xororz.localdream.cloud.SecureTokenStore(ctx)
-            .state(io.github.xororz.localdream.cloud.CloudConfig.Provider.GITHUB)?.login
-    }.getOrNull() ?: "guest"
+    /** 展示名：登录账号优先，未登录显示“游客”。 */
+    fun owner(ctx: Context): String {
+        val github = runCatching {
+            io.github.xororz.localdream.cloud.SecureTokenStore(ctx)
+                .state(io.github.xororz.localdream.cloud.CloudConfig.Provider.GITHUB)?.login
+        }.getOrNull()
+        if (!github.isNullOrBlank()) return github
+        val email = io.github.xororz.localdream.account.EmailAccount.signedInEmail(ctx)
+        return email.ifBlank { "游客" }
+    }
 
-    private fun key(ctx: Context) = "items_" + owner(ctx).lowercase()
+    /**
+     * 写入服务端 favorites 的稳定身份。未登录也必须有一个随机游客 ID，
+     * 否则 setFavorite 会直接放弃上传，收藏人数永远停在 0。
+     */
+    fun identity(ctx: Context): String {
+        val github = runCatching {
+            io.github.xororz.localdream.cloud.SecureTokenStore(ctx)
+                .state(io.github.xororz.localdream.cloud.CloudConfig.Provider.GITHUB)?.login
+        }.getOrNull()
+        if (!github.isNullOrBlank()) return github
+        val email = io.github.xororz.localdream.account.EmailAccount.signedInEmail(ctx)
+        if (email.isNotBlank()) return email
+        val sp = ctx.getSharedPreferences(P, Context.MODE_PRIVATE)
+        var id = sp.getString("guest_id", null)
+        if (id.isNullOrBlank()) {
+            id = "guest_" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+            sp.edit().putString("guest_id", id).apply()
+        }
+        return id
+    }
+
+    private fun key(ctx: Context) = "items_" + identity(ctx).lowercase()
 
     fun all(ctx: Context): List<String> {
         val sp = ctx.getSharedPreferences(P, Context.MODE_PRIVATE)
         val mine = sp.getStringSet(key(ctx), null)
         if (mine != null) return mine.sortedDescending()
+        // 旧游客收藏曾写在 items_guest 下；升级后并入稳定游客 ID，避免收藏消失。
+        val oldGuest = sp.getStringSet("items_guest", null)
+        if (!oldGuest.isNullOrEmpty()) {
+            sp.edit().putStringSet(key(ctx), HashSet(oldGuest)).apply()
+            return oldGuest.sortedDescending()
+        }
         // One-time migration: old global list belongs to the current user only.
         val legacy = sp.getStringSet(LEGACY, emptySet()) ?: emptySet()
         if (legacy.isNotEmpty()) {
@@ -135,8 +169,28 @@ fun GalleryScreen(navController: NavController) {
         }
     }
 
+    // et.264：首屏缩略图提前取，滑下去之前先落盘，避免一格一格等。
+    LaunchedEffect(items) {
+        if (items.isEmpty()) return@LaunchedEffect
+        val loader = coil.Coil.imageLoader(ctx)
+        items.take(12).forEach { g ->
+            val u = g.thumbUrls.firstOrNull() ?: return@forEach
+            loader.enqueue(
+                coil.request.ImageRequest.Builder(ctx)
+                    .data(u)
+                    .size(480, 480)
+                    .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
+                    .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+                    .build(),
+            )
+        }
+    }
+
     // Other people's uploads should appear without a manual refresh.
-    LaunchedEffect(Unit) {
+    // 只在页面可见时轮询：退后台、切页立即停，省电也少发热。
+    val galleryLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(galleryLifecycleOwner) {
+        galleryLifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
         while (true) {
             // 2026-11：原来 15 秒强制 list(true)，每次都换一批 GalleryItem，
             // 网格跟着重组、图片重新请求，滑动时观感就是“一直很慢、上下翻又重载”。
@@ -150,6 +204,7 @@ fun GalleryScreen(navController: NavController) {
                     items = fresh
                 }
             }
+        }
         }
     }
 
@@ -460,11 +515,14 @@ fun GalleryScreen(navController: NavController) {
                             // Mirror chain instead of a single URL: a stale
                             // jsDelivr entry no longer shows as a black tile.
                             FallbackImage(
-                                // 预览只给原图，缩略图只用于网格；否则点开大图还是 200px 糊图。
-                                urls = g.urls,
+                                // et.264：网格用几十 KB 的缩略图，原图只在点开预览时下载。
+                                // 之前每格都拉 1–2MB 的 PNG，一屏九宫格就是十几 MB，弱网直接转圈。
+                                urls = remember(g.name) { g.thumbUrls + g.urls },
                                 contentDescription = g.name,
                                 modifier = Modifier.aspectRatio(1f).fillMaxWidth(),
                                 contentScale = ContentScale.Crop,
+                                decodeSize = 720,
+                                rgb565 = false,
                             )
                             Text(g.author, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             Text("额度 ${g.price}", style = MaterialTheme.typography.labelSmall)
@@ -848,10 +906,12 @@ fun GalleryScreen(navController: NavController) {
                                 Text(medal, modifier = Modifier.width(34.dp))
                                 if (match != null) {
                                     FallbackImage(
-                                        urls = match.thumbUrls.ifEmpty { match.urls },
+                                        urls = remember(match.name) { match.thumbUrls + match.urls },
                                         contentDescription = rank.title,
                                         modifier = Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)),
                                         contentScale = ContentScale.Crop,
+                                        decodeSize = 160,
+                                        rgb565 = true,
                                     )
                                     Spacer(Modifier.width(8.dp))
                                 }
@@ -922,10 +982,12 @@ fun GalleryScreen(navController: NavController) {
                         ) {
                             if (match != null) {
                                 FallbackImage(
-                                    urls = match.urls,
+                                    urls = remember(match.name) { match.thumbUrls + match.urls },
                                     contentDescription = name,
                                     modifier = Modifier.size(44.dp),
                                     contentScale = ContentScale.Crop,
+                                    decodeSize = 180,
+                                    rgb565 = true,
                                 )
                                 Spacer(Modifier.width(8.dp))
                             }
@@ -960,6 +1022,9 @@ fun GalleryScreen(navController: NavController) {
         PreviewDialog(
             ctx, item,
             onAuthorClick = { a -> previewItem = null; profileAuthor = a },
+            onFavoriteChanged = { count ->
+                items = items.map { if (it.name == item.name) it.copy(favoriteCount = count) else it }
+            },
         ) { previewItem = null }
     }
 }
@@ -1376,6 +1441,7 @@ private fun PreviewDialog(
     ctx: Context,
     item: GalleryClient.GalleryItem,
     onAuthorClick: (String) -> Unit,
+    onFavoriteChanged: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -1392,11 +1458,14 @@ private fun PreviewDialog(
         Surface(shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 FallbackImage(
-                    urls = item.urls,
+                    // 预览先取 768px thumb2（约 100KB，弱网也能秒开），
+                    // 缩略图失败才回退到原图；不再一上来就拉 1-2MB PNG。
+                    urls = item.thumbUrls + item.urls,
                     contentDescription = item.name,
-                    modifier = Modifier.fillMaxWidth().height(280.dp),
+                    modifier = Modifier.fillMaxWidth().height(330.dp),
                     contentScale = ContentScale.Fit,
                     zoomable = true,
+                    decodeSize = 1536,
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -1416,22 +1485,32 @@ private fun PreviewDialog(
                     "购买后 ${100 - 15}% 额度归作者 @${item.author}，平台抽取 15%",
                     style = MaterialTheme.typography.labelSmall,
                 )
-                Text(
-                    "♥ ${item.favoriteCount} 人收藏 · ↓ ${item.downloadCount} 次下载 · 本月 ${item.monthDownloadCount} 次",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 val favKey = "${item.name}|${item.author}|${item.ts}"
                 var fav by remember { mutableStateOf(FavoriteStore.contains(ctx, favKey)) }
                 var favCount by remember { mutableStateOf(item.favoriteCount) }
+                Text(
+                    "♥ $favCount 人收藏 · ↓ ${item.downloadCount} 次下载 · 本月 ${item.monthDownloadCount} 次",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 TextButton(onClick = {
                     val adding = !fav
+                    val before = favCount
                     if (adding) FavoriteStore.add(ctx, favKey) else FavoriteStore.remove(ctx, favKey)
                     fav = adding
                     favCount = (favCount + if (adding) 1 else -1).coerceAtLeast(0)
+                    onFavoriteChanged(favCount)
                     scope.launch {
-                        withContext(Dispatchers.IO) {
-                            runCatching { GalleryClient.setFavorite(item, FavoriteStore.owner(ctx), adding) }
+                        val serverCount = try {
+                            GalleryClient.setFavorite(item, FavoriteStore.identity(ctx), adding)
+                        } catch (_: Exception) { null }
+                        if (serverCount != null) {
+                            favCount = serverCount
+                            onFavoriteChanged(serverCount)
+                        } else {
+                            // 未登录/网络失败：本机收藏保留，但告诉用户人数未上传。
+                            msg = "已在本机${if (adding) "收藏" else "取消"}；登录或恢复网络后才会更新人数"
+                            if (!adding) favCount = (before).coerceAtLeast(0)
                         }
                     }
                 }) {
@@ -1539,22 +1618,10 @@ private suspend fun purchaseItem(ctx: Context, item: GalleryClient.GalleryItem):
             }
             val sw = paint.measureText(text)
             canvas.drawText(text, bmp.width - sw - bmp.width / 40.0f, bmp.height - bmp.height / 40.0f, paint)
-            // 2026-11：下载保留原始分辨率；长边不足 7680 时做一次高质量放大到 8K
-            // （RGB_565 控制内存，失败自动退回原图，绝不让下载崩掉）。
-            val hi = runCatching {
-                val longEdge = maxOf(wm.width, wm.height)
-                if (longEdge >= 7680) wm else {
-                    val k = 7680f / longEdge
-                    android.graphics.Bitmap.createScaledBitmap(
-                        wm,
-                        (wm.width * k).toInt().coerceAtLeast(1),
-                        (wm.height * k).toInt().coerceAtLeast(1),
-                        true,
-                    )
-                }
-            }.getOrNull() ?: wm
+            // et.265：不再把 1024/1280 的图强行插值放大到 7680——那只是把文件撑到
+            // 几十 MB，细节一点没多，放大看反而更糊。按原分辨率无损保存，画质最好也最快。
             val out = ByteArrayOutputStream()
-            hi.compress(Bitmap.CompressFormat.PNG, 100, out)
+            wm.compress(Bitmap.CompressFormat.PNG, 100, out)
             saveToGallery(ctx, "NightmareRoad-ET_${item.name.replace('/', '_')}", out.toByteArray())
             qm.consume(ctx, item.price.toLong())
             runCatching { GalleryClient.bumpDownload(item.author) }

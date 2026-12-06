@@ -117,8 +117,10 @@ object UrlModelImport {
         if (s.isBlank()) return Norm.Bad("empty")
         if (!s.startsWith("http://") && !s.startsWith("https://")) s = "https://$s"
 
+        if (s.startsWith("http://")) return Norm.Bad("not_https")
         val uri = runCatching { Uri.parse(s) }.getOrNull() ?: return Norm.Bad("bad_link")
         val host = uri.host?.lowercase().orEmpty()
+        if (isPrivateHost(host)) return Norm.Bad("private_host")
         val path = uri.path?.trim('/').orEmpty()
         val segs = path.split('/').filter { it.isNotBlank() }
 
@@ -240,17 +242,54 @@ object UrlModelImport {
         )
     }
 
-    private fun open(url: String, range: String?): HttpURLConnection? = try {
+    /** 拒绝本机/内网地址，避免把导入链接变成对内网的探测或写入通道。 */
+    private fun isPrivateHost(host: String): Boolean {
+        val h = host.lowercase()
+        if (h.isEmpty()) return true
+        if (h == "localhost" || h == "::1" || h.endsWith(".local") || h.endsWith(".internal")) return true
+        val parts = h.split('.')
+        if (parts.size == 4) {
+            val nums = parts.map { it.toIntOrNull() ?: return false }
+            val a = nums[0]
+            val b = nums[1]
+            if (a == 0 || a == 10 || a == 127) return true
+            if (a == 169 && b == 254) return true
+            if (a == 192 && b == 168) return true
+            if (a == 172 && b in 16..31) return true
+        }
+        return false
+    }
+
+    private fun openOnce(url: String, range: String?): HttpURLConnection? = try {
         (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 12_000
             readTimeout = 20_000
-            instanceFollowRedirects = true
+            instanceFollowRedirects = false
             setRequestProperty("User-Agent", UA)
             setRequestProperty("Accept", "*/*")
             if (range != null) setRequestProperty("Range", range)
         }
     } catch (_: Exception) {
         null
+    }
+
+    /** 手动跟随最多 3 次跳转，每一跳都要求 https 且不是内网地址。 */
+    private fun open(url: String, range: String?): HttpURLConnection? {
+        var current = url
+        repeat(4) {
+            val c = openOnce(current, range) ?: return null
+            if (c.responseCode in 300..399) {
+                val loc = c.getHeaderField("Location") ?: return null
+                val next = runCatching { URL(URL(current), loc).toString() }.getOrNull() ?: return null
+                if (!next.startsWith("https://")) return null
+                val nextHost = runCatching { Uri.parse(next).host }.getOrNull() ?: return null
+                if (isPrivateHost(nextHost)) return null
+                current = next
+                return@repeat
+            }
+            return c
+        }
+        return null
     }
 
     private fun probeSize(url: String): Long = try {

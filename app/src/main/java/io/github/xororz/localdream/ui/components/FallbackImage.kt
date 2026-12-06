@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Size
 import androidx.compose.animation.core.animateFloatAsState
@@ -41,8 +42,13 @@ fun FallbackImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     zoomable: Boolean = false,
+    /** 解码目标尺寸（px）。网格 480、预览 2048，避免小图按 1080 解码浪费内存。 */
+    decodeSize: Int = 1080,
+    /** 缩略图用 RGB_565，内存/解码时间再降一半，肉眼基本无差。 */
+    rgb565: Boolean = false,
 ) {
     var index by remember(urls) { mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(urls) { index = 0 }
     var scale by remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
     var offset by remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
     Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
@@ -50,13 +56,14 @@ fun FallbackImage(
         // 解进内存。原图一解码就是几十 MB，三列网格滑两屏就把 Coil 的内存缓存
         // 挤爆，于是“滑回去又重新加载”。尺寸固定后内存缓存命中率稳定，滑动不再重载。
         val ctx = LocalContext.current
-        val req = remember(index, urls.firstOrNull()) {
+        val req = remember(index, urls.firstOrNull(), decodeSize, rgb565) {
             ImageRequest.Builder(ctx)
                 .data(urls.getOrNull(index))
-                .size(Size(1080, 1080))
-                // 2026-11：缩略图用 RGB_565（每像素 2 字节）解码，解码时间与内存都再降一半，
-                // 社区滑动/首屏延迟明显下降，肉眼看不出差别。
-                .bitmapConfig(Bitmap.Config.ARGB_8888)
+                .size(Size(decodeSize, decodeSize))
+                .bitmapConfig(if (rgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888)
+                // 镜像站不一定带 Cache-Control，强制落盘，滑回来直接命中，不再重复下载。
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .networkCachePolicy(CachePolicy.ENABLED)
                 .crossfade(true)  // 载入时 200ms 淡入，替代硬切，滑动观感更顺
                 .build()
         }
@@ -71,6 +78,7 @@ fun FallbackImage(
             model = req,
             contentDescription = contentDescription,
             contentScale = contentScale,
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
             onSuccess = { imgReady = true },
             modifier = Modifier.fillMaxSize().alpha(imgAlpha).then(
                 if (!zoomable) Modifier else Modifier

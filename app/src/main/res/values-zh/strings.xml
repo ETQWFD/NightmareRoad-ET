@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="app_name">Nightmare Road-ET</string>
+    <string name="app_name">NIGTM</string>
 
     <!-- Models -->
     <string name="anythingv5_description">动漫图像生成模型</string>
@@ -635,6 +635,7 @@
     <string name="api_server_addr_label">API 连接地址</string>
     <string name="api_server_key_label">密钥 Key</string>
     <string name="api_server_model_label">模型名称</string>
+    <string name="api_server_key_reset">API Key 已重置</string>
     <string name="api_server_copied">已复制</string>
     <string name="api_server_no_wifi">当前不在 Wi-Fi 局域网。请连接 Wi-Fi（仅开热点无法让其它设备访问本机）。</string>
     <string name="api_server_model_not_ready">未下载 / 未就绪</string>

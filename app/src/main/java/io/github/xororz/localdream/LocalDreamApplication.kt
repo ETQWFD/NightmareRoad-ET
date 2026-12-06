@@ -66,6 +66,8 @@ class LocalDreamApplication : Application(), coil.ImageLoaderFactory {
     override fun onCreate() {
         runCatching { io.github.xororz.localdream.service.FollowNotifyWorker.schedule(this) }
         super.onCreate()
+        // 图标切换：升级后校正桌面入口，避免出现两个图标或一个都没有。
+        runCatching { io.github.xororz.localdream.utils.LauncherIconManager.ensureApplied(this) }
         io.github.xororz.localdream.cloud.RollingLogger.init(this)
         // et.30: log OpenCL/GPU probe once at startup for diagnostics.
         runCatching {

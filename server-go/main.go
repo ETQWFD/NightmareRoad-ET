@@ -290,6 +290,12 @@ func normalizeConfig() {
 	if cfg.ModelPath == "" {
 		cfg.ModelPath = detectModel()
 	}
+	if cfg.EnginePath != "" {
+		if st, err := os.Stat(absPath(cfg.EnginePath)); err != nil || st.IsDir() {
+			log.Printf("配置里的引擎路径已失效：%s，重新探测…", cfg.EnginePath)
+			cfg.EnginePath = ""
+		}
+	}
 	if cfg.EnginePath == "" {
 		cfg.EnginePath = detectEngine()
 	}
@@ -347,7 +353,12 @@ func detectModel() string {
 
 func detectEngine() string {
 	names := []string{"sd-server", "sd-server.exe", "stable-diffusion", "sd"}
-	dirs := []string{filepath.Join(progDir, "bin"), progDir}
+	dirs := []string{
+		filepath.Join(progDir, "engine"),
+		filepath.Join(progDir, "bin"),
+		filepath.Join(progDir, "runtime"),
+		progDir,
+	}
 	var found string
 	for _, n := range names {
 		for _, d := range dirs {
@@ -484,10 +495,26 @@ func absPath(p string) string {
 }
 
 func startEngineLocked() {
-	if cfg.ModelPath == "" || cfg.EnginePath == "" {
-		log.Printf("引擎未启动：缺少 model_path 或 engine_path（见 %s）", cfgPath)
+	// 服务端被移动到新目录/重装后，config.json 里保存的旧绝对路径还在，
+	// 旧逻辑会一直报“引擎缺失”。启动前重新探测并写回配置。
+	if cfg.ModelPath == "" {
+		cfg.ModelPath = detectModel()
+	}
+	if cfg.EnginePath == "" {
+		cfg.EnginePath = detectEngine()
+	} else if st, err := os.Stat(absPath(cfg.EnginePath)); err != nil || st.IsDir() {
+		log.Printf("引擎路径失效：%s，重新探测…", cfg.EnginePath)
+		cfg.EnginePath = detectEngine()
+	}
+	if cfg.EnginePath == "" {
+		log.Printf("引擎未启动：未找到 sd-server（已检查 %s、%s、%s、%s）", filepath.Join(progDir, "engine"), filepath.Join(progDir, "bin"), filepath.Join(progDir, "runtime"), progDir)
 		return
 	}
+	if cfg.ModelPath == "" {
+		log.Printf("引擎未启动：未找到模型，请把 .safetensors/.gguf/.ckpt 放进 %s", filepath.Join(progDir, "models"))
+		return
+	}
+	saveConfig()
 	args := []string{
 		"--model", absPath(cfg.ModelPath),
 		"--listen-ip", "127.0.0.1",

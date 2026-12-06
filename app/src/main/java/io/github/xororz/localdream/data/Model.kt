@@ -720,7 +720,7 @@ class ModelRepository private constructor(private val context: Context) {
         refreshAllModels()
     }
 
-    private fun scanCustomModels(): List<Model> = runCatching {
+    private fun scanCustomModels(): List<Model> = runCatching<List<Model>> {
         val modelsDir = Model.getModelsDir(context)
         val customModels = mutableListOf<Model>()
         // Link-imported models are provided by initializeModels() (with their

@@ -13,6 +13,9 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Base64
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -82,19 +85,47 @@ object GalleryClient {
     private var cachedAt = 0L
     private val pendingUpserts = java.util.concurrent.ConcurrentHashMap<String, GalleryItem>()
     private val pendingRemoves = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** 用户刚点过收藏后服务端返回的真实人数；镜像/raw 缓存未刷新时先用它覆盖。 */
+    private val favoriteCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
     fun invalidate() { cached = null; cachedAt = 0L }
     private const val API = "https://api.github.com/repos/ETQWFD/NightmareRoad-ET-Gallery/contents"
-    // et.149: 国内优先 jsdelivr / gitmirror，raw 作为兜底，图片和元数据都走镜像。
+    // et.264：国内 jsDelivr 基本不可用（社区网页版就是因此全挂），
+    // 把 gh-proxy / ghfast 提到最前，jsDelivr、raw 依次兜底；
+    // 新主仓库 gallery/ 也作为后置镜像，老仓库仍在写，两边都能读。
     private val IMG_BASES = listOf(
-        "https://cdn.jsdelivr.net/gh/ETQWFD/NightmareRoad-ET-Gallery@main",
         "https://gh-proxy.com/https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET-Gallery/main",
+        "https://ghfast.top/https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET-Gallery/main",
+        "https://cdn.jsdelivr.net/gh/ETQWFD/NightmareRoad-ET-Gallery@main",
         "https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET-Gallery/main",
     )
-    private val META_BASES = listOf(
-        "https://cdn.jsdelivr.net/gh/ETQWFD/NightmareRoad-ET-Gallery@main",
-        "https://gh-proxy.com/https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET-Gallery/main",
-        "https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET-Gallery/main",
+    private val META_BASES = IMG_BASES
+    private val NEW_IMG_BASES = listOf(
+        "https://gh-proxy.com/https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET/main/gallery",
+        "https://ghfast.top/https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET/main/gallery",
+        "https://cdn.jsdelivr.net/gh/ETQWFD/NightmareRoad-ET@main/gallery",
+        "https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET/main/gallery",
     )
+    /** 索引也允许主仓 gallery/ 兜底：老仓临时不可用时社区仍能出图。 */
+    private val INDEX_BASES = META_BASES + NEW_IMG_BASES
+
+    /**
+     * 2026-12：镜像竞速。以前按 gh-proxy → ghfast → jsDelivr → raw 串行试，
+     * 第一路挂起 6s 连接 + 10s 读取，用户就要干等十几秒才看到第二路。
+     * 现在四路同时发，谁先回 200 用谁；全部失败才返回最后一个错误。
+     */
+    private val mirrorPool = Executors.newFixedThreadPool(8) { r ->
+        Thread(r, "gallery-mirror").apply { isDaemon = true }
+    }
+
+    /** 原图镜像链：老仓库（上传目标）优先，主仓库 gallery/ 兜底。 */
+    private fun pngMirrors(n: String): List<String> =
+        IMG_BASES.map { "$it/png/$n" } + NEW_IMG_BASES.map { "$it/png/$n" }
+
+    /** 缩略图镜像链：新版 768px 图优先，旧版 256px 图兜底。 */
+    private fun thumbMirrors(stem: String): List<String> =
+        IMG_BASES.map { "$it/thumb2/$stem.jpg" } +
+            IMG_BASES.map { "$it/thumb/$stem.jpg" } +
+            NEW_IMG_BASES.map { "$it/thumb/$stem.jpg" }
 
     data class GalleryItem(
         val name: String,
@@ -137,7 +168,10 @@ object GalleryClient {
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "NightmareRoad-ET")
                 val t = BuildConfig.GALLERY_TOKEN
-                if (t.isNotEmpty()) setRequestProperty("Authorization", "token $t")
+                // 令牌只发给 GitHub API；gh-proxy / jsDelivr 等第三方镜像绝不能看到它。
+                if (t.isNotEmpty() && url.startsWith("https://api.github.com/")) {
+                    setRequestProperty("Authorization", "token $t")
+                }
                 if (body != null) {
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
@@ -224,7 +258,7 @@ object GalleryClient {
     }
 
     private fun fetchIndex(): Map<String, JSONObject>? {
-        val (code, text) = httpAny(META_BASES.map { "$it/png/index.json" })
+        val (code, text) = httpAny(INDEX_BASES.map { "$it/png/index.json" })
         if (code in 200..299) {
             parseIndex(text)?.let { return it }
         }
@@ -304,13 +338,34 @@ object GalleryClient {
         }
     }
 
-    /** et.149: 多镜像取字节，返回 200 时的 body。 */
+    /** 多镜像并发取字节，返回第一个 2xx；全部失败返回最后一个错误。 */
     private fun httpAny(urls: List<String>): Pair<Int, String> {
-        for (u in urls) {
-            val (c, t) = http(u, "GET")
-            if (c in 200..299) return c to t
+        if (urls.isEmpty()) return -1 to "no mirror"
+        if (urls.size == 1) return http(urls[0], "GET")
+        val ecs = ExecutorCompletionService<Pair<Int, String>>(mirrorPool)
+        urls.forEach { u -> ecs.submit(Callable { http(u, "GET") }) }
+        var last: Pair<Int, String> = -1 to "all mirrors failed"
+        // 2026-12：弱网下不能让用户等 4 个镜像各自 6s 连接 + 10s 读取（最坏 40s+）。
+        // 整组镜像共享 8.5s 预算，先成功的 2xx 立即返回，超时先返回已拿到的结果。
+        val deadline = System.nanoTime() + 8_500_000_000L
+        repeat(urls.size) {
+            val left = deadline - System.nanoTime()
+            if (left <= 0) return last
+            val future = try {
+                ecs.poll(left, TimeUnit.NANOSECONDS) ?: return last
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return last
+            }
+            val r = try {
+                future.get()
+            } catch (e: Exception) {
+                -1 to (e.message ?: e.javaClass.simpleName)
+            }
+            if (r.first in 200..299) return r
+            last = r
         }
-        return -1 to "all mirrors failed"
+        return last
     }
 
     private fun enumerateViaJsdelivr(): List<String> {
@@ -355,8 +410,17 @@ object GalleryClient {
             if (System.currentTimeMillis() - cachedAt < 60_000) return@withContext it
         }
         try {
-            // et.152: 国内 jsdelivr 包目录枚举最快（<1s），优先；api.github.com 作为兜底。
-            var names: List<String> = enumerateViaApi()
+            // et.264：列表直接用 png/index.json 的 path 字段，一次镜像请求拿全量；
+            // 之前先用 api.github.com 的 trees 枚举（未登录 60 次/小时限流），
+            // 一旦限流就退回 jsDelivr 目录（国内不可达），社区要转圈十几秒。
+            val idx = runCatching { fetchIndex() }.getOrNull()
+            var names: List<String> = idx?.keys
+                ?.filter { it.endsWith(".png") }
+                ?.map { it.removePrefix("png/") }
+                ?.distinct()
+                ?.sorted()
+                ?: emptyList()
+            if (names.isEmpty()) names = enumerateViaApi()
             if (names.isEmpty()) names = enumerateViaJsdelivr()
             if (names.isEmpty()) {
                 names = try {
@@ -367,7 +431,6 @@ object GalleryClient {
                     }
                 } catch (_: Exception) { emptyList() }
             }
-            val idx = runCatching { fetchIndex() }.getOrNull()
             var metas: Map<String, JSONObject> = if (idx != null && idx.isNotEmpty()) {
                 // 索引按 png/ 下的相对路径存；老列表 name 同样是相对路径。
                 idx.mapKeys { (k, _) -> k.substringBeforeLast(".png") }
@@ -389,17 +452,9 @@ object GalleryClient {
             names.map { n ->
                 val stem = n.substringBeforeLast(".png")
                 val m = metas[stem]
-                val st = imageStats?.optJSONObject(statKey(n))
-                // Mirror chain, jsDelivr first because it is reachable in China.
-                val mirrors = listOf(
-                    "https://cdn.jsdelivr.net/gh/ETQWFD/NightmareRoad-ET-Gallery@main/png/$n",
-                    "https://gh-proxy.com/https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET-Gallery/main/png/$n",
-                    "https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET-Gallery/main/png/$n",
-                )
-                val thumbs = listOf(
-                    "https://cdn.jsdelivr.net/gh/ETQWFD/NightmareRoad-ET-Gallery@main/thumb/$stem.jpg",
-                    "https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET-Gallery/main/thumb/$stem.jpg",
-                )
+                val stat = imageStats?.optJSONObject(statKey(n))
+                val mirrors = pngMirrors(n)
+                val thumbs = thumbMirrors(stem)
                 GalleryItem(
                     n, mirrors.first(),
                     m?.optString("author", "?") ?: "?",
@@ -408,9 +463,9 @@ object GalleryClient {
                     m?.optLong("ts", 0L) ?: 0L,
                     mirrors,
                     thumbs,
-                    st?.optInt("favoriteCount", 0) ?: 0,
-                    st?.optInt("totalDownloads", 0) ?: 0,
-                    st?.optInt("monthDownloads", 0) ?: 0,
+                    favoriteCounts[statKey(n)] ?: stat?.optInt("favoriteCount", 0) ?: 0,
+                    stat?.optInt("totalDownloads", 0) ?: 0,
+                    stat?.optInt("monthDownloads", 0) ?: 0,
                 )
             }.sortedByDescending { it.ts }.also {
                 cached = mergePending(it)
@@ -430,7 +485,11 @@ object GalleryClient {
         if (pendingUpserts.isEmpty() && pendingRemoves.isEmpty()) return items
         val out = items.filterNot { it.name in pendingRemoves || it.name.removePrefix("png/") in pendingRemoves }
             .toMutableList()
-        pendingUpserts.values.forEach { p -> if (out.none { it.name == p.name }) out.add(p) }
+        pendingUpserts.values.forEach { p ->
+            if (out.none { it.name == p.name }) {
+                out.add(p.copy(favoriteCount = favoriteCounts[statKey(p.name)] ?: p.favoriteCount))
+            }
+        }
         return out.sortedByDescending { it.ts }
     }
 
@@ -440,20 +499,21 @@ object GalleryClient {
         subset.map { n ->
             async(Dispatchers.IO) {
                 val stem = n.substringBeforeLast(".png")
-                val api = "$API/png/$stem.meta.json"
-                val (apiCode, apiText) = http(api, "GET")
-                if (apiCode == 200) {
-                    // The Contents API wraps the file in a JSON envelope; decode
-                    // its base64 payload before parsing the meta itself.
-                    val obj = runCatching { JSONObject(apiText) }.getOrNull()
-                    val b64 = obj?.optString("content", "")?.replace("\n", "").orEmpty()
-                    val meta = runCatching {
-                        JSONObject(String(Base64.getDecoder().decode(b64), Charsets.UTF_8))
-                    }.getOrNull()
-                    if (meta != null) return@async stem to meta
-                }
-                val urls = META_BASES.map { "$it/png/$stem.meta.json" }
+                // et.264：先走镜像（快、不限流），Contents API 只做兜底。
+                val urls = INDEX_BASES.map { "$it/png/$stem.meta.json" }
                 val (code, text) = httpAny(urls)
+                if (code != 200) {
+                    val api = "$API/png/$stem.meta.json"
+                    val (apiCode, apiText) = http(api, "GET")
+                    if (apiCode == 200) {
+                        val obj = runCatching { JSONObject(apiText) }.getOrNull()
+                        val b64 = obj?.optString("content", "")?.replace("\n", "").orEmpty()
+                        val meta = runCatching {
+                            JSONObject(String(Base64.getDecoder().decode(b64), Charsets.UTF_8))
+                        }.getOrNull()
+                        if (meta != null) return@async stem to meta
+                    }
+                }
                 if (code == 200) stem to (try { JSONObject(text) } catch (_: Exception) { null })
                 else stem to null
             }
@@ -504,12 +564,12 @@ object GalleryClient {
         val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size, bounds)
         var sample = 1
-        while (bounds.outWidth / sample > 480 || bounds.outHeight / sample > 480) sample *= 2
+        while (bounds.outWidth / sample > 768 || bounds.outHeight / sample > 768) sample *= 2
         val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
         val bmp = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size, opts)
             ?: return@runCatching null
         val out = java.io.ByteArrayOutputStream()
-        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
         bmp.recycle()
         out.toByteArray()
     }.getOrNull()
@@ -566,10 +626,23 @@ object GalleryClient {
             runCatching {
                 val jpeg = makeThumb(pngBytes)
                 if (jpeg != null) {
-                    val thumbBody = JSONObject().put("message", "thumb $id")
-                        .put("content", Base64.getEncoder().encodeToString(jpeg))
-                        .toString().toByteArray()
-                    putWithProgress("$API/thumb/$dir/pic_$id.jpg", thumbBody, token, null)
+                    val b64 = Base64.getEncoder().encodeToString(jpeg)
+                    // thumb2 = 768px 清晰版；thumb 保留给旧客户端。
+                    putWithProgress(
+                        "$API/thumb2/$dir/pic_$id.jpg",
+                        JSONObject().put("message", "thumb2 $id").put("content", b64)
+                            .toString().toByteArray(),
+                        token,
+                        null,
+                    )
+                    putWithProgress(
+                        "$API/thumb/$dir/pic_$id.jpg",
+                        JSONObject().put("message", "thumb $id").put("content", b64)
+                            .toString().toByteArray(),
+                        token,
+                        null,
+                    )
+                    MirrorPurge.jsdelivr("NightmareRoad-ET-Gallery", "thumb2/$dir/pic_$id.jpg")
                     MirrorPurge.jsdelivr("NightmareRoad-ET-Gallery", "thumb/$dir/pic_$id.jpg")
                 }
             }
@@ -609,8 +682,8 @@ object GalleryClient {
                     name.ifBlank { "作品" },
                     price,
                     meta.optLong("ts", System.currentTimeMillis()),
-                    IMG_BASES.map { "$it/png/$rel" },
-                    IMG_BASES.map { "$it/thumb/$stem.jpg" },
+                    pngMirrors(rel),
+                    thumbMirrors(stem),
                 )
                 pendingRemoves.remove(rel)
             }
@@ -648,7 +721,14 @@ object GalleryClient {
     }.getOrNull()
 
     private fun statsIndexSnapshot(): Pair<JSONObject, String> {
-        val (code, text) = http("$API/stats/index.json", "GET")
+        // 读取也必须带令牌：未认证 Contents API 只有 60 次/小时，限流后
+        // sha 拿不到，PUT 会一直 409/422，表现就是“点了收藏但人数不变”。
+        val token = BuildConfig.GALLERY_TOKEN
+        val (code, text) = if (token.isNotBlank()) {
+            httpWithTokenGet("$API/stats/index.json", token)
+        } else {
+            http("$API/stats/index.json", "GET")
+        }
         if (code != 200) return JSONObject().put("images", JSONObject()) to ""
         val env = runCatching { JSONObject(text) }.getOrNull() ?: return JSONObject().put("images", JSONObject()) to ""
         val obj = decodeContents(text)
@@ -656,14 +736,20 @@ object GalleryClient {
     }
 
     private fun fetchImageStats(): JSONObject? {
+        // et.264：计数文件很小，先走镜像读，读不到再用 Contents API（限流时不再拖慢列表）。
+        val (code, text) = httpAny(META_BASES.map { "$it/stats/index.json" })
+        if (code in 200..299) {
+            val root = runCatching { JSONObject(text) }.getOrNull()
+            root?.optJSONObject("images")?.let { return it }
+        }
         val (root, _) = statsIndexSnapshot()
         return root.optJSONObject("images")
     }
 
-    /** 原子式读改写 stats/index.json；成功返回 true。 */
-    private fun mutateImageStats(item: GalleryItem, block: (JSONObject, String) -> Boolean): Boolean {
+    /** 原子式读改写 stats/index.json；成功返回写入后的图片统计对象。 */
+    private fun mutateImageStats(item: GalleryItem, block: (JSONObject, String) -> Boolean): JSONObject? {
         val token = BuildConfig.GALLERY_TOKEN
-        if (token.isBlank()) return false
+        if (token.isBlank()) return null
         repeat(3) {
             val (root, sha) = statsIndexSnapshot()
             val images = root.optJSONObject("images") ?: JSONObject().also { root.put("images", it) }
@@ -672,7 +758,7 @@ object GalleryClient {
             st.put("name", item.name)
             st.put("author", item.author)
             st.put("title", item.title)
-            if (!block(st, monthNow())) return false
+            if (!block(st, monthNow())) return null
             st.put("favoriteCount", st.optJSONArray("favorites")?.length() ?: 0)
             st.put("updated", System.currentTimeMillis())
             val body = JSONObject()
@@ -680,10 +766,10 @@ object GalleryClient {
                 .put("content", Base64.getEncoder().encodeToString(root.toString().toByteArray()))
             if (sha.isNotBlank()) body.put("sha", sha)
             val (code, _) = httpWithToken("$API/stats/index.json", "PUT", body.toString().toByteArray(), token)
-            if (code in 200..201) return true
-            if (code != 409 && code != 422) return false
+            if (code in 200..201) return st
+            if (code != 409 && code != 422) return null
         }
-        return false
+        return null
     }
 
     suspend fun bumpImageDownload(item: GalleryItem): Unit = withContext(Dispatchers.IO) {
@@ -702,20 +788,25 @@ object GalleryClient {
         Unit
     }
 
-    /** 收藏/取消收藏；favorites 里只存登录账号，guest 不计人数。 */
-    suspend fun setFavorite(item: GalleryItem, login: String, favorite: Boolean): Unit = withContext(Dispatchers.IO) {
+    /** 收藏/取消收藏；成功返回服务端最新人数，失败返回 null。 */
+    suspend fun setFavorite(item: GalleryItem, login: String, favorite: Boolean): Int? = withContext(Dispatchers.IO) {
         val who = login.trim().lowercase()
-        if (who.isBlank() || who == "guest") return@withContext
-        mutateImageStats(item) { st, _ ->
-            val arr = st.optJSONArray("favorites") ?: JSONArray().also { st.put("favorites", it) }
+        if (who.isBlank() || who == "guest") return@withContext null
+        val st = mutateImageStats(item) { row, _ ->
+            val arr = row.optJSONArray("favorites") ?: JSONArray().also { row.put("favorites", it) }
             var found = -1
             for (i in 0 until arr.length()) if (arr.optString(i).equals(who, true)) { found = i; break }
             if (favorite && found < 0) arr.put(who)
             if (!favorite && found >= 0) arr.remove(found)
-            st.put("favoriteCount", arr.length())
+            row.put("favoriteCount", arr.length())
             true
+        } ?: return@withContext null
+        val count = st.optInt("favoriteCount", 0)
+        favoriteCounts[statKey(item.name)] = count
+        cached = cached?.map { old ->
+            if (old.name == item.name) old.copy(favoriteCount = count) else old
         }
-        Unit
+        count
     }
 
     /** 图片月榜；period=current 本月，period=previous 上月结算。 */

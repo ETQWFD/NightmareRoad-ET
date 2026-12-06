@@ -39,3 +39,12 @@ server-go/dist/
 # new module build outputs (contain baked token from local.properties)
 driveapp/build/
 chatclient/build/
+
+# 服务端发行包：放 GitHub Release，不入源码库
+server/NightmareRoad-ET-Server-*.zip
+server/NightmareRoad-ET-Server-*.tar.gz
+server/pkg-*/
+server/pkg-win/
+server/pkg-linux/
+server/pkg-macos/
+server/macos/__pycache__/

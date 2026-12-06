@@ -67,7 +67,7 @@ object FollowNotifyWorker {
         )
         val body = if (names.isEmpty()) "你关注的作者发布了 $count 张新作品" else names.joinToString("\n")
         val n = NotificationCompat.Builder(ctx, "follow_new")
-            .setSmallIcon(R.drawable.ic_gallery_logo)
+            .setSmallIcon(R.drawable.ic_gallery)
             .setContentTitle("关注的作者有新作品（$count）")
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

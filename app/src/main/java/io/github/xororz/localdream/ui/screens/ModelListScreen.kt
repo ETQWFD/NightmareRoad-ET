@@ -23,6 +23,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
@@ -60,6 +61,8 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -80,6 +83,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.documentfile.provider.DocumentFile
@@ -293,6 +297,10 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
         TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
 
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var launcherIconStyle by remember {
+        mutableStateOf(io.github.xororz.localdream.utils.LauncherIconManager.selected(context))
+    }
+    var showIconRestart by remember { mutableStateOf(false) }
     // et.255：一次性致歉补偿弹窗。每位用户（按邮箱/GitHub 账号区分）只能领取一次。
     var showGiftDialog by remember {
         mutableStateOf(
@@ -1387,7 +1395,7 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                         // et.212: top-left entry into the image community.
                         if (!hideGallery) {
                             IconButton(onClick = { navController.navigate(io.github.xororz.localdream.navigation.Screen.Gallery.route) }) {
-                                Icon(androidx.compose.ui.res.painterResource(io.github.xororz.localdream.R.drawable.ic_gallery_logo), "图片社区")
+                                Icon(androidx.compose.ui.res.painterResource(io.github.xororz.localdream.R.drawable.ic_gallery), "图片社区")
                             }
                         }
                     }
@@ -2049,6 +2057,118 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                     contentPadding = PaddingValues(vertical = 16.dp),
                 ) {
+                    item {
+                        Column {
+                            Text("应用图标", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "换一个桌面图标，几秒后自动刷新；历史图标都留在这里，随时可以换回来。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                io.github.xororz.localdream.utils.LauncherIconManager.styles.forEach { style ->
+                                    val picked = launcherIconStyle == style.id
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                if (io.github.xororz.localdream.utils.LauncherIconManager.apply(context, style.id)) {
+                                                    launcherIconStyle = style.id
+                                                    showIconRestart = true
+                                                    android.widget.Toast.makeText(
+                                                        context,
+                                                        "已切换为「${style.label}」",
+                                                        android.widget.Toast.LENGTH_SHORT,
+                                                    ).show()
+                                                } else {
+                                                    android.widget.Toast.makeText(
+                                                        context,
+                                                        "切换失败，请重启应用后再试",
+                                                        android.widget.Toast.LENGTH_SHORT,
+                                                    ).show()
+                                                }
+                                            }
+                                            .padding(vertical = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(64.dp)
+                                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                                                .background(
+                                                    if (style.id == "ngtm") {
+                                                        Brush.linearGradient(listOf(Color.White, Color.White))
+                                                    } else {
+                                                        Brush.linearGradient(
+                                                            listOf(Color(0xFF221A4D), Color(0xFF141226), Color(0xFF0A0A14)),
+                                                        )
+                                                    },
+                                                )
+                                                .then(
+                                                    if (picked) {
+                                                        Modifier.border(
+                                                            2.dp,
+                                                            MaterialTheme.colorScheme.primary,
+                                                            androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                                                        )
+                                                    } else {
+                                                        Modifier
+                                                    },
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Image(
+                                                painter = painterResource(
+                                                    when (style.id) {
+                                                        "ngtm" -> R.drawable.ic_launcher_fg_ngtm
+                                                        "et" -> R.drawable.ic_launcher_fg_et
+                                                        else -> R.drawable.ic_launcher_fg_n
+                                                    },
+                                                ),
+                                                contentDescription = style.label,
+                                                modifier = Modifier.fillMaxSize(0.62f),
+                                            )
+                                        }
+                                        Text(
+                                            style.label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (picked) androidx.compose.ui.text.font.FontWeight.Bold else null,
+                                            modifier = Modifier.padding(top = 6.dp),
+                                        )
+                                        Text(
+                                            style.desc,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                            if (showIconRestart) {
+                                AlertDialog(
+                                    onDismissRequest = { showIconRestart = false },
+                                    title = { Text("图标已切换") },
+                                    text = {
+                                        Text("部分桌面会缓存旧图标。重启应用后一定能看到新图标；也可以先返回桌面查看。")
+                                    },
+                                    confirmButton = {
+                                        TextButton(onClick = {
+                                            showIconRestart = false
+                                            io.github.xororz.localdream.utils.LauncherIconManager.relaunch(context)
+                                        }) { Text("立即重启") }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { showIconRestart = false }) { Text("稍后") }
+                                    },
+                                )
+                            }
+                        }
+                    }
                     item {
                         Column {
                             Text("模型与引擎", style = MaterialTheme.typography.titleMedium)
@@ -4682,9 +4802,11 @@ suspend fun extractNpuModel(
                         if (!zipEntry.isDirectory) {
                             val fileName = zipEntry.name.substringAfterLast('/')
 
+                            val ext = fileName.substringAfterLast('.', "").lowercase()
                             if (fileName.isNotEmpty() &&
                                 !fileName.startsWith(".") &&
-                                !fileName.startsWith("__MACOSX")
+                                !fileName.startsWith("__MACOSX") &&
+                                ext !in BLOCKED_MODEL_EXTS
                             ) {
                                 val outputFile = File(modelDir, fileName)
 
@@ -6201,4 +6323,12 @@ private fun Modifier.androidxBorderGlass(
     // 暗色用白色 10% 提亮轮廓；亮色改用主题 outline 30%，白描边在浅底上几乎看不见且显脏。
     color = if (dark) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f) else outline.copy(alpha = 0.30f),
     shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+)
+
+
+/** NPU 模型包里不允许出现的可执行/脚本类后缀，防止把病毒一起解压进模型目录。 */
+private val BLOCKED_MODEL_EXTS = setOf(
+    "apk", "dex", "so", "sh", "bat", "cmd", "exe", "msi", "jar",
+    "js", "vbs", "php", "py", "pl", "html", "htm", "xhtml", "svg",
+    "zip", "rar", "7z", "tar", "gz",
 )

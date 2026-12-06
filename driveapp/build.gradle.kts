@@ -23,8 +23,8 @@ android {
         applicationId = "etc.github.drive"
         minSdk = 28
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.0.3-et"
+        versionCode = 6
+        versionName = "1.0.5-et"
         buildConfigField("String", "GALLERY_TOKEN", "\"$driveToken\"")
     }
 

@@ -53,7 +53,7 @@
 </div></header>
 <div class="wrap">
   <h1>Nightmare Road-ET 官方使用文档</h1>
-  <p class="sub">安卓端本地 AI 绘画（Stable Diffusion / Qwen Image），离线出图、无云端上传。开发者：ET · 当前手机版 v4.0.0-et.258（build 333，包名 etc.github.ai）：et.258 删除“未开启内容限制却自动审核”的全局硬拦截，模型自带 NSFW 检查默认强制关闭，只有软件内开关打开才过滤；修复 SD1.5 点生成即“未知错误/无法连接 8081”——错误按真实原因分类（崩溃信号/内存不足/ABI 或 .so 加载失败/模型缺件损坏/超时），“图生图”未选图时自动按文生图不再空图崩引擎，启动前自检模型产物，预构建包下载做 zip CRC 与产物完整性闸门、断点续传坏包重下；英文/负向提示完全离线逐字透传、中文无网本地继续；检测更新改前台服务不中断；模型列表两个加号合并；新增「关于→导出诊断日志」。et.23 修复转换假完成/卡死（退出码0＋6产物齐全＋原子标记＋收尾提示）。电脑版为 v3.0.1（与手机同款界面、52 个模型、真实校验就绪状态机、统一 models/outputs/tmp/config 目录、设置可滚动、窗口可缩放最大化）。et.21 起 Illustrious/千问进入 CPU 列表并按 32/64 位机型解锁、SD1.5 GPU(OpenCL) 默认开；et.20 修复 32/64 位本机转换闪退与锁屏后台中断；et.19 起千问 Qwen Image 2.1 共 4 个量化版本；NPU 按机型加锁、Illustrious v16、系统安装器、MIT。</p>
+  <p class="sub">安卓端本地 AI 绘画（Stable Diffusion / Qwen Image），离线出图、无云端上传。开发者：ET · 当前手机版 v4.0.0-et.267（build 342，包名 etc.github.ai）：修复图片社区收藏后人数不显示（游客稳定身份 + 带令牌读 stats）、入口图标变成白块（evenOdd 填充）、设置切换应用图标后桌面不刷新（可立即重启）、社区预览慢/糊（768px thumb2 优先）与 API 就绪/局域网 IP 异常。电脑版 NIGTM Desktop 4.0.1（Java UI + stable-diffusion.cpp 引擎，单文件 37MB，内置 JRE 21 与 VC++ 运行库，engine 多路径自动搜索，不再误报引擎缺失）；服务端 1.9.0 同步修复自动下载 engine\engine 与启动路径问题。官网首页可直接下载。</p>
 
   <div class="card">
     <strong>快速开始三步：</strong>
