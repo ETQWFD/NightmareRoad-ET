@@ -1,39 +1,39 @@
 {
   "name": "Nightmare Road-ET Server",
-  "version": "1.9.0",
-  "versionCode": 190,
-  "tag": "server-1.9.0",
+  "version": "1.9.1",
+  "versionCode": 191,
+  "tag": "server-1.9.1",
   "prerelease": false,
   "channel": "github",
   "platforms": {
     "windows": {
-      "file": "NightmareRoad-ET-Server-1.9.0-win64-setup.exe",
-      "size": 12271283,
-      "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.0/NightmareRoad-ET-Server-1.9.0-win64-setup.exe",
-      "sha256": "1b11500445dfc03b9a0929486c7f9908cb8c35ed4e876bdc68fd55715cdb9437",
+      "file": "NightmareRoad-ET-Server-1.9.1-win64-setup.exe",
+      "size": 12275858,
+      "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.1/NightmareRoad-ET-Server-1.9.1-win64-setup.exe",
+      "sha256": "985a1a50ef46f8ba4901a04cb7bc9e0c8b8232bcf0e9992d6e522cdca68a2ee3",
       "requires_admin": true,
       "portable": {
-        "file": "NightmareRoad-ET-Server-1.9.0-win64.zip",
-        "size": 18154169,
-        "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.0/NightmareRoad-ET-Server-1.9.0-win64.zip",
-        "sha256": "3c27fae4192e64015502d9340f26ebbc6ad40afdb83cf67a571a292765458cc6"
+        "file": "NightmareRoad-ET-Server-1.9.1-win64.zip",
+        "size": 18155774,
+        "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.1/NightmareRoad-ET-Server-1.9.1-win64.zip",
+        "sha256": "5e6c1f18c243cfc1f75ba48a27dd37762d3c73e11ec244c98f18b7a89cc35a00"
       }
     },
     "linux-x86_64": {
-      "file": "NightmareRoad-ET-Server-1.9.0-linux-x86_64.tar.gz",
-      "size": 16541176,
-      "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.0/NightmareRoad-ET-Server-1.9.0-linux-x86_64.tar.gz",
-      "sha256": "f427b9c2960f080f017ed904ddfe6e4d6b10232882a313c173d8edac04025a13"
+      "file": "NightmareRoad-ET-Server-1.9.1-linux-x86_64.tar.gz",
+      "size": 16542172,
+      "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.1/NightmareRoad-ET-Server-1.9.1-linux-x86_64.tar.gz",
+      "sha256": "88d8715a97c8afe31764deda2f2533e4ebd3ad64cc5f1a00992dce5fe5cf864c"
     },
     "macos-universal": {
-      "file": "NightmareRoad-ET-Server-1.9.0-macos-universal.tar.gz",
-      "size": 9258,
-      "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.0/NightmareRoad-ET-Server-1.9.0-macos-universal.tar.gz",
-      "sha256": "80c9f1600776db0d7d7ddf23cffda5c962d9867e6df1db5f3ac4d8530caf3585",
+      "file": "NightmareRoad-ET-Server-1.9.1-macos-universal.tar.gz",
+      "size": 9493,
+      "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.1/NightmareRoad-ET-Server-1.9.1-macos-universal.tar.gz",
+      "sha256": "5bb396212a15e6a47f6a8693f351feb307f6f4a9065ae8d0392947c447bf6e10",
       "arch": "arm64 + x86_64",
-      "engine_asset": "NightmareRoad-ET-Server-1.9.0-engine-macos-universal.tar.gz"
+      "engine_asset": "NightmareRoad-ET-Server-1.9.1-engine-macos-universal.tar.gz"
     }
   },
-  "notes": "v1.9.0：① 修复 Windows 自动下载引擎解压成 engine\\engine\\ 的路径 bug，启动/自动下载后都能找到 sd-server.exe。② 服务端启动时检查 config 里失效的 engine_path，自动重新探测并写回；查找覆盖 engine/、bin/、runtime/、程序根目录、engine/engine、engine/bin。③ Linux 启动脚本改为进入脚本目录执行 ./etserver，不再因 cd .. 后找不到文件。④ Windows/Linux 包内已带完整引擎，首次启动不下载；macOS 启动器修复 ROOT 少一层、web/admin.html 缺失与 1.8.1 引擎 URL。⑤ 仍支持自动下载官方引擎资产，并增加 gh-proxy 镜像重试。",
+  "notes": "v1.9.1：① Windows 控制台输入/输出代码页统一 UTF-8，字体按微软雅黑/微软雅黑 UI/新宋体/宋体回退，exe 内嵌 activeCodePage=UTF-8，cmd 不再乱码。② 程序目录改用 GetModuleFileNameW，LOCALAPPDATA/USERPROFILE 走宽字符并统一转 UTF-8，安装到中文用户名路径也能正常读写和显示。③ GUI 状态栏/提示缓冲区扩大，长路径和多网卡地址不会截断 UTF-8。④ macOS Python stdout/stderr 固定 UTF-8，start-macos.sh 设置 PYTHONIOENCODING。⑤ Linux/macOS 启动 setlocale；网页统一 charset=utf-8。⑥ 保留 1.9.0 的引擎多路径自愈、自动下载解压修正和包内完整引擎。",
   "port": 4080
 }

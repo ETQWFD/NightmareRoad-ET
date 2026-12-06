@@ -144,20 +144,30 @@ public class GalleryScreen implements Page {
     }
 
     private void loadThumb(ThumbCard card) {
-        if (Prefs.getBool("gallery_blur", true)) return;
         String key = card.item.stem();
         BufferedImage mem = MEM.get(key);
-        if (mem != null) { card.image = mem; card.repaint(); return; }
+        if (mem != null) {
+            card.image = mem;
+            card.blurred = Prefs.getBool("gallery_blur", true) ? card.blur(mem) : null;
+            card.repaint();
+            return;
+        }
         try {
             Path f = thumbFile(card.item);
             if (Files.isRegularFile(f)) {
                 BufferedImage img = ImageIO.read(f.toFile());
-                if (img != null) { MEM.put(key, img); card.image = img; card.repaint(); return; }
+                if (img != null) {
+                    MEM.put(key, img);
+                    card.image = img;
+                    card.blurred = Prefs.getBool("gallery_blur", true) ? card.blur(img) : null;
+                    card.repaint();
+                    return;
+                }
             }
         } catch (Exception ignored) {}
         pool.submit(() -> {
-            BufferedImage img = GalleryClient.image(card.item.thumbs);
-            if (img == null) img = GalleryClient.image(card.item.pngs);
+            BufferedImage img = GalleryClient.image(card.item.thumbs, 9);
+            if (img == null) img = GalleryClient.image(card.item.pngs, 12);
             if (img == null) return;
             MEM.put(key, img);
             try {
@@ -166,7 +176,11 @@ public class GalleryScreen implements Page {
                 if (!Files.exists(f)) ImageIO.write(img, "jpg", f.toFile());
             } catch (Exception ignored) {}
             final BufferedImage done = img;
-            SwingUtilities.invokeLater(() -> { card.image = done; card.repaint(); });
+            SwingUtilities.invokeLater(() -> {
+                card.image = done;
+                card.blurred = Prefs.getBool("gallery_blur", true) ? card.blur(done) : null;
+                card.repaint();
+            });
         });
     }
 
@@ -205,10 +219,16 @@ public class GalleryScreen implements Page {
             g2.clip(clip);
             boolean blur = Prefs.getBool("gallery_blur", true);
             if (blur) {
-                GradientPaint gp = new GradientPaint(0, 0, HomeScreen.grad(item.stem(), 0), w, h, HomeScreen.grad(item.stem(), 1));
-                g2.setPaint(gp);
-                g2.fillRect(0, 0, w, h);
-                g2.setColor(new Color(8, 9, 18, 95));
+                if (blurred != null) {
+                    UI.drawCover(g2, blurred, 0, 0, w, h, 14);
+                } else if (image != null) {
+                    UI.drawCover(g2, image, 0, 0, w, h, 14);
+                } else {
+                    GradientPaint gp = new GradientPaint(0, 0, HomeScreen.grad(item.stem(), 0), w, h, HomeScreen.grad(item.stem(), 1));
+                    g2.setPaint(gp);
+                    g2.fillRect(0, 0, w, h);
+                }
+                g2.setColor(new Color(8, 9, 18, 120));
                 g2.fillRect(0, 0, w, h);
                 Icons.paint(g2, Icons.LOCK, w / 2 - 10, h / 2 - 22, 20, new Color(255, 255, 255, 220), 1.7f);
                 g2.setFont(Theme.medium(9.5f));
@@ -249,13 +269,16 @@ public class GalleryScreen implements Page {
         }
 
         private BufferedImage blur(BufferedImage src) {
-            int w = 14, h = Math.max(8, src.getHeight() * 14 / Math.max(1, src.getWidth()));
-            BufferedImage small = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+            // 模糊图只用于 112px 网格，不需要保留 768px 原尺寸；否则 30 张
+            // 卡片会额外占几十 MB，切换页面还会卡一下。
+            int bw = Math.min(192, Math.max(1, src.getWidth()));
+            int bh = Math.max(1, src.getHeight() * bw / Math.max(1, src.getWidth()));
+            BufferedImage small = new BufferedImage(14, Math.max(8, bh * 14 / Math.max(1, bw)), BufferedImage.TYPE_INT_RGB);
             Graphics2D g = small.createGraphics();
             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g.drawImage(src, 0, 0, w, h, null);
+            g.drawImage(src, 0, 0, small.getWidth(), small.getHeight(), null);
             g.dispose();
-            BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_RGB);
+            BufferedImage out = new BufferedImage(bw, bh, BufferedImage.TYPE_INT_RGB);
             Graphics2D g2 = out.createGraphics();
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
             g2.drawImage(small, 0, 0, out.getWidth(), out.getHeight(), null);

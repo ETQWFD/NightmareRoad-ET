@@ -3,12 +3,12 @@ Unicode true
 !include "FileFunc.nsh"
 
 !define APP_NAME "NIGTM"
-!define APP_VER "4.0.1"
+!define APP_VER "4.0.2"
 !define APP_PUB "ETQWFD"
 !define APP_EXE "NIGTM.exe"
 
 Name "${APP_NAME} Desktop ${APP_VER}"
-OutFile "dist/NIGTM-Desktop-Setup-4.0.1.exe"
+OutFile "dist/NIGTM-Desktop-Setup-4.0.2.exe"
 InstallDir "$PROGRAMFILES64\NIGTM"
 InstallDirRegKey HKLM "Software\NIGTM" "InstallDir"
 RequestExecutionLevel admin
@@ -17,12 +17,12 @@ SetCompressorDictSize 64
 BrandingText "NIGTM · 本地 AI 绘画桌面版"
 Icon "assets/app.ico"
 UninstallIcon "assets/app.ico"
-VIProductVersion "4.0.1.1"
+VIProductVersion "4.0.2.1"
 VIAddVersionKey "ProductName" "NIGTM"
 VIAddVersionKey "CompanyName" "${APP_PUB}"
 VIAddVersionKey "FileDescription" "NIGTM Desktop Setup"
-VIAddVersionKey "FileVersion" "4.0.1.1"
-VIAddVersionKey "ProductVersion" "4.0.1"
+VIAddVersionKey "FileVersion" "4.0.2.1"
+VIAddVersionKey "ProductVersion" "4.0.2"
 
 !define MUI_ABORTWARNING
 !define MUI_ICON "assets/app.ico"

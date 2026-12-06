@@ -8,10 +8,16 @@ import java.util.*;
 /** models.json 模型目录。 */
 public final class Catalog {
     public static final class Model {
-        public String id, name, tab, badge, prompt, negative, desc, sizeText, fileName, hfPath;
+        public String id, name, tab, badge, prompt, negative, desc, sizeText, fileName, hfPath, cnUrl;
         public boolean npu;
         public Path localPath() { return AppEnv.modelsDir.resolve(fileName); }
-        public boolean ready() { return Files.isRegularFile(localPath()); }
+        public boolean ready() {
+            try {
+                Path p = localPath();
+                return Files.isRegularFile(p) && Files.size(p) > 1024 * 1024
+                        && !Files.exists(p.resolveSibling(fileName + ".part"));
+            } catch (Exception e) { return false; }
+        }
         public String downloadUrl() { return "https://huggingface.co/" + hfPath; }
         public String mirrorUrl() { return "https://hf-mirror.com/" + hfPath; }
     }
@@ -28,9 +34,11 @@ public final class Catalog {
             if (in != null) text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (Exception ignored) {}
         if (text == null) {
-            Path p = AppEnv.appDir.resolve("assets/models.json");
-            if (Files.exists(p)) {
-                try { text = Files.readString(p, StandardCharsets.UTF_8); } catch (IOException ignored) {}
+            for (Path p : List.of(AppEnv.appDir.resolve("assets/models.json"),
+                    AppEnv.appDir.resolve("models.json"))) {
+                if (Files.exists(p)) {
+                    try { text = Files.readString(p, StandardCharsets.UTF_8); break; } catch (IOException ignored) {}
+                }
             }
         }
         if (text == null) return;
@@ -57,8 +65,9 @@ public final class Catalog {
             if (!files.isEmpty()) {
                 Map<String, Object> f = Json.obj(files.get(0));
                 md.hfPath = Json.str(f.get("hf"), "");
+                md.cnUrl = Json.str(f.get("cn"), "");
                 md.fileName = Json.str(f.get("rel"), md.id + ".safetensors");
-            } else { md.fileName = md.id + ".safetensors"; md.hfPath = ""; }
+            } else { md.fileName = md.id + ".safetensors"; md.hfPath = ""; md.cnUrl = ""; }
             models.add(md);
         }
     }
