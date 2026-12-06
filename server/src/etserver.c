@@ -3088,13 +3088,17 @@ static void run_diag(void) {
 }
 
 int main(int argc, char** argv) {
-    setlocale(LC_ALL, "");
-    LOG_INIT();
 #ifdef _WIN32
+    /* UCRT 的 ".UTF-8" locale 让 fopen/stat 等窄路径函数按 UTF-8 解释，
+       配合 manifest 的 activeCodePage=UTF-8，中文用户名/安装路径才能读写。 */
+    if (!setlocale(LC_ALL, ".UTF-8")) setlocale(LC_ALL, "");
+    LOG_INIT();
     win_utf8();
     SetConsoleCtrlHandler(win_ctrl_handler, TRUE);
     WSADATA w; WSAStartup(MAKEWORD(2,2),&w);
 #else
+    setlocale(LC_ALL, "");
+    LOG_INIT();
     signal(SIGPIPE, SIG_IGN);
 #endif
     detect_progdir();
