@@ -96,14 +96,30 @@ class GenerationPreferences(private val context: Context) {
     }
 
     suspend fun saveBaseUrl(url: String) {
+        val safe = if (url.isBlank() || url.contains("modelscope.cn")) {
+            "https://hf-mirror.com/"
+        } else {
+            url
+        }
         context.dataStore.edit { preferences ->
-            preferences[BASE_URL_KEY] = url
+            preferences[BASE_URL_KEY] = safe
         }
     }
 
     suspend fun getBaseUrl(): String = context.dataStore.data
         .map { preferences ->
-            preferences[BASE_URL_KEY] ?: "https://hf-mirror.com/"
+            val raw = preferences[BASE_URL_KEY] ?: "https://hf-mirror.com/"
+            // et.268: ModelScope is selected through SELECTED_SOURCE_KEY, not
+            // through this path prefix. Old builds saved
+            // "https://modelscope.cn/" here; appending "owner/repo/resolve/
+            // main/file" to that produced a 404 for every model. Migrate it
+            // back to the HF-compatible base and let the downloader add the
+            // ModelScope API candidate.
+            if (raw.isBlank() || raw.contains("modelscope.cn")) {
+                "https://hf-mirror.com/"
+            } else {
+                raw
+            }
         }.first()
 
     suspend fun saveSelectedSource(source: String) {

@@ -1090,7 +1090,7 @@ private fun UploadDialog(ctx: Context, onPublished: () -> Unit = {}, onDismiss: 
     // 不再放一个要手动勾选的开关；没登录时在同一个弹框里就地给出邮箱登录/注册
     // （原来只写"请先去注册邮箱"，用户因此以为"只有注册没有登录"、进而以为发布不了）。
     var alsoDrive by remember { mutableStateOf(true) }
-    var showAccount by remember { mutableStateOf(false) }
+    var showEmailLogin by remember { mutableStateOf(false) }
     var driveErr by remember { mutableStateOf<String?>(null) }
     val photoPicker = rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
@@ -1247,18 +1247,11 @@ private fun UploadDialog(ctx: Context, onPublished: () -> Unit = {}, onDismiss: 
                 // et.243：公开前必须手动勾选确认，避免“以为只是预览，结果整批相册图被传上去”。
                 if (!io.github.xororz.localdream.account.EmailAccount.isSignedIn(ctx)) {
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = { showAccount = !showAccount }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (showAccount) "收起邮箱登录" else "登录 / 注册邮箱账号（用于存进自己的文件夹）")
-                    }
-                    if (showAccount) {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 300.dp)
-                                .verticalScroll(rememberScrollState()),
-                        ) {
-                            EmailAccountSection()
-                        }
+                    OutlinedButton(
+                        onClick = { showEmailLogin = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("登录 / 注册邮箱账号（用于存进自己的文件夹）")
                     }
                 }
                 if ((pickedUri != null || pickedFile != null) && !uploading) {
@@ -1385,6 +1378,10 @@ private fun UploadDialog(ctx: Context, onPublished: () -> Unit = {}, onDismiss: 
                 }
             }
         }
+    }
+
+    if (showEmailLogin) {
+        EmailLoginDialog(onDismiss = { showEmailLogin = false })
     }
 }
 

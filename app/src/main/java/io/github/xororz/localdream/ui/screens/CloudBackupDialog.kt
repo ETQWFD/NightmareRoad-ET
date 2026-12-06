@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -61,12 +62,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 账号 / 云备份登录。
+ * GitHub / Gitee 云备份登录。
  *
- * 2026-11 重构（et.261）：
- *  1) 整个弹窗内容可滚动、最大高度 430dp，任何机型都不会把输入框顶出屏幕；
- *  2) 登录方式拆成「令牌 / 授权 / 邮箱」三个可切换的标签，默认进令牌登录，
- *     GitHub 令牌入口不再被 OAuth 说明和邮箱表单遮住；
+ * et.268 重整：
+ *  1) 邮箱登录已移到独立的 [EmailLoginDialog]，本弹窗只保留「令牌 / 一键授权」，
+ *     不再把邮箱表单叠在令牌输入框上方；键盘弹起时令牌框始终可滚动到可见位置；
+ *  2) 弹窗最大高度按屏高自适应并加 imePadding，令牌框不会再被底部按钮/键盘遮挡；
  *  3) 长篇说明收进"填写帮助"，默认不占版面；
  *  4) 已登录时提供明确的"切换账号"，并保留额度、提取、批量上传等原有能力。
  */
@@ -86,7 +87,7 @@ fun CloudBackupDialog(onDismiss: () -> Unit) {
     var ownerInput by remember { mutableStateOf(auth?.login ?: "") }
     var repoInput by remember { mutableStateOf(CloudConfig.BACKUP_REPO) }
 
-    // 0=令牌 1=授权 2=邮箱
+    // 0=令牌 1=授权（邮箱登录已拆分到 EmailLoginDialog）
     var tab by remember { mutableStateOf(0) }
     var showHelp by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
@@ -110,10 +111,10 @@ fun CloudBackupDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.cloud_backup_title), style = MaterialTheme.typography.titleMedium)
+                Text("GitHub / Gitee 云备份登录", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "登录",
+                    "令牌",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -123,7 +124,8 @@ fun CloudBackupDialog(onDismiss: () -> Unit) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 430.dp)
+                    .heightIn(max = 520.dp)
+                    .imePadding()
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -155,7 +157,7 @@ fun CloudBackupDialog(onDismiss: () -> Unit) {
                 } else {
                     // 登录方式切换：三个标签，互斥，随时可切
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("令牌", "一键授权", "邮箱").forEachIndexed { i, label ->
+                        listOf("令牌", "一键授权").forEachIndexed { i, label ->
                             FilterChip(
                                 selected = tab == i,
                                 onClick = { tab = i; status = null },
@@ -502,11 +504,6 @@ fun CloudBackupDialog(onDismiss: () -> Unit) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                        }
-
-                        else -> {
-                            // ---- 邮箱账号 ----
-                            EmailAccountSection()
                         }
                     }
                 }
