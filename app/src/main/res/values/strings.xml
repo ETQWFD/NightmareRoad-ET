@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="app_name">Nightmare Road-ET</string>
+    <string name="app_name">NIGTM</string>
 
     <!-- Models -->
     <string name="anythingv5_description">Anime Image Generation</string>
@@ -648,6 +648,7 @@
     <string name="api_server_addr_label">API address</string>
     <string name="api_server_key_label">API Key</string>
     <string name="api_server_model_label">Model</string>
+    <string name="api_server_key_reset">API Key reset</string>
     <string name="api_server_copied">Copied</string>
     <string name="api_server_no_wifi">Not on a Wi-Fi LAN. Connect to Wi-Fi (a hotspot alone will not let other devices reach this phone).</string>
     <string name="api_server_model_not_ready">Not downloaded / not ready</string>

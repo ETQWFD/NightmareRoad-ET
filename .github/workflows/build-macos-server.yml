@@ -1,0 +1,69 @@
+name: Build macOS Server Engine
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos-universal:
+    runs-on: macos-14
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build C shell (universal)
+        run: |
+          mkdir -p dist
+          clang -O2 -pthread -arch arm64 -arch x86_64 server/src/etserver.c -lm -o dist/etserver
+          file dist/etserver
+          ./dist/etserver --selftest
+      - name: Build stable-diffusion.cpp server (universal)
+        run: |
+          git clone --depth 1 https://github.com/leejet/stable-diffusion.cpp sd
+          cmake -S sd -B sd-build -DCMAKE_BUILD_TYPE=Release \
+            -DSD_BUILD_EXAMPLES=ON -DSD_BUILD_TESTS=OFF \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          cmake --build sd-build --config Release -j 4
+          ENGINE=$(find sd-build -type f -name sd-server -perm -111 | head -1)
+          test -n "$ENGINE"
+          cp "$ENGINE" dist/sd-server
+          chmod +x dist/sd-server dist/etserver
+          file dist/sd-server
+          otool -L dist/sd-server | head -20
+      - name: Package engine + shell
+        run: |
+          mkdir -p package/bin package/engine package/data/config package/data/models
+          cp dist/etserver package/bin/etserver
+          cp dist/sd-server package/bin/sd-server
+          cp dist/sd-server package/engine/sd-server
+          cat > package/start-macos.sh <<'SH'
+          #!/bin/sh
+          cd "$(dirname "$0")"
+          exec ./bin/etserver --no-wizard --no-gui --port 4080
+          SH
+          chmod +x package/start-macos.sh
+          cat > package/README.txt <<'TXT'
+          Nightmare Road-ET Server 1.8.0 · macOS universal
+          包含已编译的 etserver 与 sd-server（arm64 + x86_64）。
+          启动：./start-macos.sh
+          模型放 data/models，首次生成需等待模型加载。
+          TXT
+          tar -czf "NightmareRoad-ET-Server-1.8.0-macos-universal.tar.gz" -C package .
+          tar -czf "NightmareRoad-ET-Server-1.8.0-engine-macos-universal.tar.gz" -C package/bin sd-server
+          ls -lh *.tar.gz
+      - name: Upload assets to server release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload server-1.8.0 \
+            NightmareRoad-ET-Server-1.8.0-macos-universal.tar.gz \
+            NightmareRoad-ET-Server-1.8.0-engine-macos-universal.tar.gz \
+            --clobber
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-server-universal
+          path: |
+            NightmareRoad-ET-Server-1.8.0-macos-universal.tar.gz
+            NightmareRoad-ET-Server-1.8.0-engine-macos-universal.tar.gz

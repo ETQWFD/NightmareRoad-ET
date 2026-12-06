@@ -153,9 +153,16 @@ fun ApiServerDialog(onDismiss: () -> Unit) {
                     // Running: three copy-able read-only rows.
                     CopyRow(
                         label = stringResource(R.string.api_server_addr_label),
-                        value = "http://$lanIp:$port",
+                        value = "http://${lanIp ?: "127.0.0.1"}:$port",
                         context = context,
                     )
+                    if (lanIp == null) {
+                        Text(
+                            "未获取到局域网 IP：已退回 127.0.0.1（只能本机访问）。请连接 Wi‑Fi 后重新打开此窗口。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     CopyRow(
                         label = stringResource(R.string.api_server_key_label),
                         value = keyDisplay,
@@ -184,7 +191,7 @@ fun ApiServerDialog(onDismiss: () -> Unit) {
                             onClick = {
                                 ApiKeyStore(context).resetKey()
                                 keyDisplay = ApiKeyStore(context).current().orEmpty()
-                                Toast.makeText(context, R.string.api_server_copied, Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, R.string.api_server_key_reset, Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier.padding(start = 8.dp),
                         ) { Text(stringResource(R.string.api_server_reset_key)) }

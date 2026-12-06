@@ -2,7 +2,7 @@
  * Nightmare Road-ET Server - 本地 AI 出图 HTTP API 外壳
  * ---------------------------------------------------------------------------
  * 版权所有 (c) 2026  Nightmare Road-ET Server  (ET)
- * 版本: 1.8.1
+ * 版本: 1.9.0
  *
  * 本程序是一层“外壳 / 鉴权反向代理 / 看门狗”，真实的出图推理由子进程
  * stable-diffusion.cpp 的 sd-server 提供（MIT 许可，上游仓库
@@ -91,7 +91,7 @@
 
 /* ============================ 全局配置 ============================ */
 #define APP_NAME      "Nightmare Road-ET Server"
-#define APP_VERSION   "1.8.1"
+#define APP_VERSION   "1.9.0"
 #define MODEL_LOAD_TIMEOUT_SEC 900
 #define GENERATION_TIMEOUT_SEC 900
 #define COPYRIGHT_STR "Copyright (C) 2026 etc"
@@ -1582,23 +1582,26 @@ static int auto_install_engine(void) {
     if (g_engine_autodl_tried) return 0;
     g_engine_autodl_tried = 1;
 #ifdef _WIN32
-    const char* url = "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.8.1/NightmareRoad-ET-Server-1.8.1-engine-win64.zip";
-    char tmp[MAX_PATH], zip[MAX_PATH], eng[MAX_PATH], cmd[4096];
+    const char* url = "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.0/NightmareRoad-ET-Server-1.9.0-engine-win64.zip";
+    char tmp[MAX_PATH], zip[MAX_PATH], cmd[4096];
     GetTempPathA(MAX_PATH, tmp);
     snprintf(zip, sizeof(zip), "%snret-engine.zip", tmp);
-    snprintf(eng, sizeof(eng), "%s%sengine", g_progdir, DIRSEP);
+    /* 引擎 zip 内部已经是 engine/ 顶层目录，必须解压到程序根目录；
+       v1.8.1 解到 engine\ 会变成 engine\engine\sd-server.exe，正是
+       “每次都说引擎缺失”的根因。这里同时尝试 GitHub 直链和 gh-proxy。 */
     snprintf(cmd, sizeof(cmd),
         "powershell -NoProfile -ExecutionPolicy Bypass -Command \""
-        "try { Invoke-WebRequest -Uri '%s' -OutFile '%s' -UseBasicParsing; "
-        "New-Item -ItemType Directory -Force -Path '%s' | Out-Null; "
-        "Expand-Archive -Path '%s' -DestinationPath '%s' -Force } catch { exit 1 }\"",
-        url, zip, eng, zip, eng);
+        "$urls=@('%s','https://gh-proxy.com/%s'); $ok=$false; "
+        "foreach($u in $urls){ try { Invoke-WebRequest -Uri $u -OutFile '%s' -UseBasicParsing; "
+        "Expand-Archive -Path '%s' -DestinationPath '%s' -Force; $ok=$true; break } catch {} }; "
+        "if(-not $ok){ exit 1 }\"",
+        url, url, zip, zip, g_progdir);
 #else
     const char* url =
 #ifdef __APPLE__
-        "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.8.1/NightmareRoad-ET-Server-1.8.1-engine-macos-universal.tar.gz";
+        "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.0/NightmareRoad-ET-Server-1.9.0-engine-macos-universal.tar.gz";
 #else
-        "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.8.1/NightmareRoad-ET-Server-1.8.1-engine-linux-x86_64.tar.gz";
+        "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.0/NightmareRoad-ET-Server-1.9.0-engine-linux-x86_64.tar.gz";
 #endif
     char cmd[4096];
     snprintf(cmd, sizeof(cmd),
@@ -1622,7 +1625,7 @@ static int auto_install_engine(void) {
 }
 
 static int find_engine(char* out, int cap) {
-    static const char* subs[] = { "", "bin", "engine", "bin" DIRSEP "engine", "runtime" };
+    static const char* subs[] = { "", "bin", "engine", "bin" DIRSEP "engine", "runtime", "engine" DIRSEP "engine", "engine" DIRSEP "bin" };
     for (size_t i = 0; i < sizeof(subs)/sizeof(subs[0]); i++) {
         if (subs[i][0] == 0)
             snprintf(out, cap, "%s%s%s", g_progdir, DIRSEP, ENGINE_FILE_NAME);
@@ -1682,8 +1685,10 @@ static void serve_admin(sock_t c) {
         send_html(c, page);
         return;
     }
-    static char buf[300 * 1024];
-    int n = (int)fread(buf, 1, sizeof(buf) - 1, f);
+    /* v1.8.2: 每个连接独立分配，避免多线程并发打开 /admin 时互相覆盖。 */
+    char *buf = (char*)malloc(300 * 1024);
+    if (!buf) { send_html(c, "<p style='color:#f88'>内存不足</p>"); return; }
+    int n = (int)fread(buf, 1, 300 * 1024 - 1, f);
     fclose(f);
     if (n < 0) n = 0;
     buf[n] = 0;
@@ -1695,12 +1700,13 @@ static void serve_admin(sock_t c) {
         size_t klen = strlen(g_cfg.api_key);
         if (klen != phlen) {
             /* Key 长度不同：就地覆盖会错位，改用重建 */
-            static char out[300 * 1024];
+            char *out = (char*)malloc(300 * 1024);
+            if (!out) { free(buf); send_html(c, "<p style='color:#f88'>内存不足</p>"); return; }
             size_t o = 0;
             char* q = buf;
-            while (*q && o < sizeof(out) - 8) {
+            while (*q && o < 300 * 1024 - 8) {
                 if (strncmp(q, ph, phlen) == 0) {
-                    size_t copy = klen < sizeof(out) - o - 1 ? klen : sizeof(out) - o - 1;
+                    size_t copy = klen < 300 * 1024 - o - 1 ? klen : 300 * 1024 - o - 1;
                     memcpy(out + o, g_cfg.api_key, copy);
                     o += copy;
                     q += phlen;
@@ -1710,12 +1716,15 @@ static void serve_admin(sock_t c) {
             }
             out[o] = 0;
             send_html(c, out);
+            free(out);
+            free(buf);
             return;
         }
         memcpy(pos, g_cfg.api_key, klen);
         pos += klen;
     }
     send_html(c, buf);
+    free(buf);
 }
 
 /* v1.8.0：首页展示字段做 HTML 转义，模型名/自定义路径里带 <>&" 不会破坏页面。 */

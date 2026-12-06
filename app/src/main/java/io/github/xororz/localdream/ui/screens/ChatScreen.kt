@@ -73,6 +73,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.repeatOnLifecycle
 
 /**
  * Public chat, WeChat-style bubbles:
@@ -188,7 +189,10 @@ fun ChatScreen(onBack: () -> Unit) {
     }
 
     // Everyone should see new messages without pressing refresh: poll gently.
-    LaunchedEffect(Unit) {
+    // 只在页面可见时轮询，退后台不再每 3 秒拉一次仓库。
+    val chatLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(chatLifecycleOwner) {
+        chatLifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
         var tick = 0
         while (true) {
             delay(3_000)
@@ -221,6 +225,7 @@ fun ChatScreen(onBack: () -> Unit) {
                 if (fresh != null) policy = fresh
             }
             tick++
+        }
         }
     }
 

@@ -200,8 +200,24 @@ class LanImageService : Service() {
     }
 
     private inner class EngineDriver : LanImageServer.Driver {
-        override fun isReady(): Boolean =
-            BackendService.backendState.value is BackendService.BackendState.Running
+        override fun isReady(): Boolean {
+            // 只看 Running 会在模型还没 load 完时就回 200，外部客户端拿到
+            // “API 已就绪”后立刻生成却得到 503/空图。必须同时确认：
+            // 1) 服务进程 Running；2) 当前服务的模型就是请求里的模型；
+            // 3) 引擎端口真的可连接。
+            if (BackendService.backendState.value !is BackendService.BackendState.Running) return false
+            val expected = modelId ?: return false
+            if (BackendService.servingModelId.value != expected) return false
+            return runCatching {
+                java.net.Socket().use { s ->
+                    s.connect(
+                        java.net.InetSocketAddress("127.0.0.1", io.github.xororz.localdream.utils.EnginePort.activePort),
+                        450,
+                    )
+                }
+                true
+            }.getOrDefault(false)
+        }
 
         override fun currentModelId(): String? = modelId ?: BackendService.servingModelId.value
 
@@ -395,21 +411,27 @@ class LanImageService : Service() {
             )
         }
 
-        /** Non-loopback, non-virtual IPv4 addresses (prefer 192.168/10.x). */
+        /** Non-loopback, non-virtual IPv4 addresses (prefer Wi-Fi/private). */
         fun localLanIp(): String? {
             return try {
-                val ifaces = java.net.NetworkInterface.getNetworkInterfaces().toList()
-                val candidates = ifaces
+                val candidates = java.net.NetworkInterface.getNetworkInterfaces().toList()
                     .filter { it.isUp && !it.isLoopback }
-                    .flatMap { it.inetAddresses.toList() }
-                    .filterIsInstance<java.net.Inet4Address>()
-                    .mapNotNull { it.hostAddress }
-                    .filter { !it.startsWith("172.16.") && !it.startsWith("172.17.") &&
-                        !it.startsWith("172.18.") && !it.startsWith("172.19.") &&
-                        !it.startsWith("172.2") && !it.startsWith("172.3") &&
-                        !it.startsWith("169.254.") }
-                candidates.firstOrNull { it.startsWith("192.168.") || it.startsWith("10.") }
-                    ?: candidates.firstOrNull()
+                    .flatMap { iface ->
+                        iface.inetAddresses.toList().mapNotNull { addr ->
+                            val v4 = addr as? java.net.Inet4Address ?: return@mapNotNull null
+                            if (v4.isLoopbackAddress || v4.isLinkLocalAddress) return@mapNotNull null
+                            Triple(iface.name.lowercase(), v4.hostAddress.orEmpty(), v4.isSiteLocalAddress)
+                        }
+                    }
+                    .filter { it.second.isNotBlank() }
+                // 172.16.0.0/12 也是合法家用/校园网地址，之前把 172.2x/172.3x
+                // 全排掉，部分路由器下 API 地址直接变成 null。
+                candidates.firstOrNull {
+                    it.third && (it.first.contains("wlan") || it.first.contains("wifi") ||
+                        it.first.contains("ap") || it.first.contains("eth"))
+                }?.second
+                    ?: candidates.firstOrNull { it.third }?.second
+                    ?: candidates.firstOrNull()?.second
             } catch (_: Exception) { null }
         }
     }

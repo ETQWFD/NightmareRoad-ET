@@ -191,9 +191,44 @@ class MainActivity : ComponentActivity() {
 
     private val announceDialog = androidx.compose.runtime.mutableStateOf<Triple<String, String, Long>?>(null)
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleExternalModelIntent(intent)
+    }
+
+    /** 接收从文件管理器/其他应用“打开”或“分享”过来的 .safetensors 模型。 */
+    private fun handleExternalModelIntent(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action
+        if (action != Intent.ACTION_VIEW && action != Intent.ACTION_SEND) return
+        val uri: Uri? = if (action == Intent.ACTION_SEND) {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        } else {
+            intent.data
+        }
+        if (uri == null) return
+        val displayName = runCatching {
+            contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (i >= 0 && c.moveToFirst()) c.getString(i) else null
+            }
+        }.getOrNull()
+        if (displayName == null || !displayName.lowercase().endsWith(".safetensors")) {
+            Toast.makeText(this, "只支持 .safetensors 模型文件", Toast.LENGTH_LONG).show()
+            return
+        }
+        val modelName = displayName.substringBeforeLast('.').ifBlank { "imported_model" }
+        io.github.xororz.localdream.utils.BatteryOptimization.ensureIgnoring(this)
+        io.github.xororz.localdream.service.ConvertService.start(this, modelName, uri, 1)
+        Toast.makeText(this, "已开始导入：$modelName", Toast.LENGTH_LONG).show()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleGithubOAuth(this, intent)
+        handleExternalModelIntent(intent)
         // et.168: 只有图片社区需要防截图/录屏；全局 FLAG_SECURE 会把公共聊天
         // 也一起锁死，导致用户“聊天不能截图”。聊天保持可截图，社区页单独加锁
         // （见 GalleryScreen 的 DisposableEffect）。

@@ -63,6 +63,25 @@ object DriveAccount {
         }
     }
 
+    /**
+     * et.255：按 raw 媒体类型取文件正文。私密仓库的 download_url 不带 token，
+     * 大图（>1MB，Contents API 也不给 base64）走它必然 404——这就是缩略图
+     * 一直转圈的原因。这里统一用同一次 API 请求，带 Authorization 拿原始字节。
+     */
+    fun rawFile(path: String): ByteArray? = try {
+        val c = URL("$API/$path").openConnection() as HttpURLConnection
+        c.requestMethod = "GET"
+        c.connectTimeout = 10_000
+        c.readTimeout = 60_000
+        c.setRequestProperty("Authorization", "token ${token()}")
+        c.setRequestProperty("Accept", "application/vnd.github.raw")
+        c.setRequestProperty("User-Agent", "NightmareDrive")
+        if (c.responseCode !in 200..299) null
+        else c.inputStream.use { it.readBytes() }
+    } catch (e: Exception) {
+        null
+    }
+
     private fun pbkdf2(password: String, salt: String): String = runCatching {
         val spec = PBEKeySpec(password.toCharArray(), salt.toByteArray(Charsets.UTF_8), 120_000, 256)
         Base64.encodeToString(

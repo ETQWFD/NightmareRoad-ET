@@ -64,9 +64,20 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.LocalDream"
             android:windowSoftInputMode="adjustResize">
+            <!-- 从文件管理器 / 其他应用直接打开或分享模型文件 -->
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/octet-stream" />
+                <data android:scheme="content" android:mimeType="application/x-safetensors" />
+                <data android:scheme="file" android:mimeType="application/octet-stream" />
+                <data android:scheme="file" android:mimeType="application/x-safetensors" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/x-safetensors" />
             </intent-filter>
             <!-- 2026-11：GitHub 网页授权回跳：localdreamet://oauth?code=... -->
             <intent-filter>
@@ -84,6 +95,50 @@
                 <data android:scheme="https" android:host="etc.tw.kg" android:pathPrefix="/oauth.html" />
             </intent-filter>
         </activity>
+
+
+        <!-- 应用图标切换：每个别名一个桌面入口，设置里切换时启用其一、禁用其余。 -->
+        <activity-alias
+            android:name=".IconNgtm"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconEt"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_et"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_et_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconMinimalN"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_n"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_n_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <service
             android:name=".service.BackendService"
