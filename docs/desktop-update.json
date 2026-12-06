@@ -1,6 +1,6 @@
 {
-  "versionCode": 8,
-  "version": "4.0.1",
-  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/desktop-v4.0.1/NIGTM-Desktop-Setup-4.0.1.exe",
-  "notes": "NIGTM 桌面版 4.0.1：① 修复安装器/便携版把 engine 放偏一层、被安全软件挪走后一直报“引擎缺失”：现在自动搜索 engine、bin、engine/Release、resources/engine、程序根目录与父目录，并在设置页显示真实 sd-cli 路径与完整搜索报告。② 图片社区读取 stats/index.json，收藏/下载数不再恒为 0；缩略图改用 768px thumb2，旧 256px 缓存自动失效。③ 版本号与安装包升级到 4.0.1，覆盖安装保留模型、账号与设置。"
+  "versionCode": 9,
+  "version": "4.0.2",
+  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/desktop-v4.0.2/NIGTM-Desktop-Setup-4.0.2.exe",
+  "notes": "NIGTM 桌面版 4.0.2：① 修复打包 JAR 资源路径错误导致“0 个模型/模型无法下载使用”的根因，assets/models.json 正确进入包内；模型卡片整张可点，国内源增加 ModelScope 回退、断点续传与 safetensors 完整性校验。② 修复图片社区全屏查看器只写 client property、画面永远停在“正在加载原图”的 bug；先显示 768px 缩略图再替换原图，弱网不再长时间白屏。③ 社区缩略图在内容保护模式下改为模糊显示（可辨认构图），不再直接空白；多镜像共享总 deadline，预览明显更快。④ 生成预览改用更轻的 proj，避免 CPU 每步 VAE 解码拖慢；模型/引擎/输出目录与多路径搜索保留。⑤ 版本 4.0.2，覆盖安装保留模型、账号与设置。"
 }

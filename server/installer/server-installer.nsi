@@ -2,16 +2,16 @@ Unicode true
 SetCompressor /SOLID lzma
 RequestExecutionLevel admin
 Name "Nightmare Road-ET Server"
-OutFile "..\NightmareRoad-ET-Server-1.9.0-win64-setup.exe"
+OutFile "..\NightmareRoad-ET-Server-1.9.1-win64-setup.exe"
 InstallDir "$PROGRAMFILES64\Nightmare Road-ET Server"
 InstallDirRegKey HKLM "Software\NightmareRoadETServer" "InstallPath"
 ShowInstDetails show
 ShowUninstDetails show
-VIProductVersion "1.9.0.0"
+VIProductVersion "1.9.1.0"
 VIAddVersionKey "ProductName" "Nightmare Road-ET Server"
 VIAddVersionKey "CompanyName" "ET"
-VIAddVersionKey "FileDescription" "Nightmare Road-ET Server 1.9.0 Installer"
-VIAddVersionKey "FileVersion" "1.9.0.0"
+VIAddVersionKey "FileDescription" "Nightmare Road-ET Server 1.9.1 Installer"
+VIAddVersionKey "FileVersion" "1.9.1.0"
 VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 ET"
 Icon "server.ico"
 UninstallIcon "server.ico"
@@ -42,7 +42,7 @@ Section "Nightmare Road-ET Server（必需）" SEC01
   SectionIn RO
   SetOutPath "$INSTDIR"
   SetOverwrite on
-  File /r "..\pkg-win\NightmareRoad-ET-Server-1.9.0-win64\*.*"
+  File /r "..\pkg-win\NightmareRoad-ET-Server-1.9.1-win64\*.*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   CreateDirectory "$SMPROGRAMS\Nightmare Road-ET Server"
@@ -54,7 +54,7 @@ Section "Nightmare Road-ET Server（必需）" SEC01
 
   WriteRegStr HKLM "Software\NightmareRoadETServer" "InstallPath" "$INSTDIR"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\NightmareRoadETServer" "DisplayName" "Nightmare Road-ET Server"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\NightmareRoadETServer" "DisplayVersion" "1.9.0"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\NightmareRoadETServer" "DisplayVersion" "1.9.1"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\NightmareRoadETServer" "Publisher" "ET"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\NightmareRoadETServer" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\NightmareRoadETServer" "DisplayIcon" "$INSTDIR\etserver.exe,0"

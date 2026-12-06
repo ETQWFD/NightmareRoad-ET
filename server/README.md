@@ -1,6 +1,13 @@
-# Nightmare Road-ET Server 1.9.0
+# Nightmare Road-ET Server 1.9.1
 
-本地 AI 绘图服务端（Windows / Linux x86_64），由 C 外壳 + stable-diffusion.cpp `sd-server` CPU 引擎 + Python 管理端组成。
+本地 AI 绘图服务端（Windows / Linux x86_64 / macOS 启动器），由 C 外壳 + stable-diffusion.cpp `sd-server` CPU 引擎 + Python 管理端组成。
+
+## 1.9.1 修复重点
+- **中文乱码**：Windows 控制台同时设置输入/输出 UTF-8 代码页，字体按“微软雅黑 → 微软雅黑 UI → 新宋体 → 宋体”回退，不再写死缺失的 `Microsoft YaHei Mono`；exe 内嵌 `activeCodePage=UTF-8` 清单。
+- **中文路径**：程序目录改用 `GetModuleFileNameW`，`LOCALAPPDATA`/`USERPROFILE`/数据目录环境变量走宽字符 API，安装到 `C:\Users\中文名\...` 不会再把 GBK 字节当 UTF-8 显示。
+- **GUI 截断**：状态栏和模型提示缓冲区从 600/1024 扩到 4096，避免长中文路径/多网卡地址在 UTF-8 字符中间截断。
+- **macOS 日志**：`sys.stdout/stderr` 固定 UTF-8，`start-macos.sh` 设置 `PYTHONIOENCODING=utf-8`，launchd/SSH 下不再抛编码异常。
+- **Linux/macOS 控制台**：启动时 `setlocale(LC_ALL, "")`，中文日志按 UTF-8 输出；网页响应统一 `charset=utf-8`。
 
 ## 1.9.0 修复重点
 - **引擎缺失根因**：Windows 自动下载引擎原来解压到 `程序目录\engine`，zip 顶层又是 `engine/`，变成 `engine\engine\sd-server.exe`；现在解压到程序根目录，并增加 `gh-proxy` 镜像重试。

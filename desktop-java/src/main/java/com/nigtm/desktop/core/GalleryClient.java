@@ -122,17 +122,29 @@ public final class GalleryClient {
     }
 
     public static BufferedImage image(List<String> urls) {
+        return image(urls, 20);
+    }
+
+    /** 共享总 deadline，避免 12 个镜像各等 20 秒把预览拖到几分钟。 */
+    public static BufferedImage image(List<String> urls, int totalSeconds) {
+        long deadline = System.currentTimeMillis() + totalSeconds * 1000L;
         for (String u : urls) {
+            long left = deadline - System.currentTimeMillis();
+            if (left < 800) break;
             try {
+                long timeout = Math.min(left, 7000);
                 HttpRequest req = HttpRequest.newBuilder(URI.create(u))
-                        .timeout(Duration.ofSeconds(20))
-                        .header("User-Agent", "NIGTM-Desktop/" + AppEnv.version).GET().build();
+                        .timeout(Duration.ofMillis(timeout))
+                        .header("User-Agent", "NIGTM-Desktop/" + AppEnv.version)
+                        .header("Accept", "image/*").GET().build();
                 HttpResponse<InputStream> r = HTTP.send(req, HttpResponse.BodyHandlers.ofInputStream());
                 if (r.statusCode() / 100 == 2) {
                     try (InputStream in = r.body()) {
                         BufferedImage img = ImageIO.read(in);
                         if (img != null) return img;
                     }
+                } else {
+                    try (InputStream in = r.body()) { }
                 }
             } catch (Exception ignored) {}
         }

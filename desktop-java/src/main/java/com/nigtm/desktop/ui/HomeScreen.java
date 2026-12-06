@@ -163,6 +163,9 @@ public class HomeScreen implements Page {
         double progress = -1;
         JComponent action;
         JLabel actionLabel;
+        JLabel sizeLabel;
+        String speedText = "";
+        long downloaded, totalBytes;
 
         ModelCard(Catalog.Model m) {
             this.m = m;
@@ -172,7 +175,11 @@ public class HomeScreen implements Page {
             setMaximumSize(new Dimension(Integer.MAX_VALUE, 92));
             setPreferredSize(new Dimension(10, 92));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            addMouseListener(new MouseAdapter() {
+
+            // 旧版只给卡片背景绑了鼠标事件；Swing 的点击会落到 JLabel 子组件，
+            // 点模型名/说明/大小完全没反应，看起来就是“下载/使用按钮点不动”。
+            // 这里把同一套点击逻辑递归绑到卡片所有非按钮子组件。
+            MouseAdapter cardClick = new MouseAdapter() {
                 public void mouseClicked(MouseEvent e) {
                     if (m.npu) { UI.toast(HomeScreen.this.root, "电脑版为 CPU 引擎，暂不支持 NPU 模型"); return; }
                     if (!m.ready()) {
@@ -182,7 +189,8 @@ public class HomeScreen implements Page {
                     }
                     win.openGenerate(m);
                 }
-            });
+            };
+            addMouseListener(cardClick);
 
             JComponent thumb = new JComponent() {
                 @Override protected void paintComponent(Graphics g) {
@@ -220,6 +228,7 @@ public class HomeScreen implements Page {
             body.add(Box.createVerticalStrut(5));
             JLabel size = UI.label((m.sizeText.isEmpty() ? "" : m.sizeText + " · ") + (m.ready() ? "已就绪" : "未下载"),
                     Theme.medium(10.5f), m.ready() ? Theme.GREEN : Theme.MUTED);
+            sizeLabel = size;
             body.add(size);
             add(body, BorderLayout.CENTER);
 
@@ -263,6 +272,17 @@ public class HomeScreen implements Page {
             right.add(action);
             right.add(Box.createVerticalGlue());
             add(right, BorderLayout.EAST);
+
+            bindClick(cardClick, thumb, body, nameRow, name, desc, size);
+        }
+
+        private void bindClick(MouseAdapter adapter, Component... comps) {
+            for (Component c : comps) {
+                if (c instanceof JComponent jc) {
+                    jc.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                    jc.addMouseListener(adapter);
+                }
+            }
         }
 
         void startDownload() {
@@ -273,6 +293,18 @@ public class HomeScreen implements Page {
                 try {
                     Downloader.download(m, (done, total, speed) -> SwingUtilities.invokeLater(() -> {
                         progress = total > 0 ? Math.min(0.99, done / (double) total) : 0.5;
+                        downloaded = done;
+                        totalBytes = total;
+                        speedText = speed == null ? "" : speed;
+                        if (sizeLabel != null) {
+                            String pct = total > 0
+                                    ? String.format(Locale.ROOT, "%.0f%%", done * 100.0 / total)
+                                    : String.format(Locale.ROOT, "%.1f MB", done / 1048576.0);
+                            sizeLabel.setText("下载中 " + pct
+                                    + (speedText.isEmpty() ? "" : " · " + speedText)
+                                    + (total > 0 ? " · " + String.format(Locale.ROOT, "%.1f/%.1f GB",
+                                    done / 1073741824.0, total / 1073741824.0) : ""));
+                        }
                         repaint();
                         action.repaint();
                     }));
@@ -284,6 +316,7 @@ public class HomeScreen implements Page {
                 } catch (Exception ex) {
                     SwingUtilities.invokeLater(() -> {
                         progress = -1;
+                        if (sizeLabel != null) sizeLabel.setText((m.sizeText.isEmpty() ? "" : m.sizeText + " · ") + "未下载 · 点击重试");
                         UI.toast(root, "下载失败：" + (ex.getMessage() == null ? "网络错误" : ex.getMessage()));
                         refresh();
                     });

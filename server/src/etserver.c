@@ -2,7 +2,7 @@
  * Nightmare Road-ET Server - 本地 AI 出图 HTTP API 外壳
  * ---------------------------------------------------------------------------
  * 版权所有 (c) 2026  Nightmare Road-ET Server  (ET)
- * 版本: 1.9.0
+ * 版本: 1.9.1
  *
  * 本程序是一层“外壳 / 鉴权反向代理 / 看门狗”，真实的出图推理由子进程
  * stable-diffusion.cpp 的 sd-server 提供（MIT 许可，上游仓库
@@ -31,6 +31,7 @@
 #include <stdarg.h>
 #include <ctype.h>
 #include <time.h>
+#include <locale.h>
 #include <sys/stat.h>
 
 /* 路径分隔符 */
@@ -91,7 +92,7 @@
 
 /* ============================ 全局配置 ============================ */
 #define APP_NAME      "Nightmare Road-ET Server"
-#define APP_VERSION   "1.9.0"
+#define APP_VERSION   "1.9.1"
 #define MODEL_LOAD_TIMEOUT_SEC 900
 #define GENERATION_TIMEOUT_SEC 900
 #define COPYRIGHT_STR "Copyright (C) 2026 etc"
@@ -101,6 +102,7 @@
 #define UPSTREAM_BASE_PORT 17860     /* sd-server 内部端口起点 */
 #define KEY_LEN            46        /* API Key 固定长度 */
 #ifdef _WIN32
+static int u8w(const char* s, wchar_t* w, int wn);
 static void wu8(const wchar_t* w, char* s, int sn);   /* 前置声明：网卡名 UTF-16->UTF-8 */
 #endif
 static int find_engine(char* out, int cap);   /* v1.6.21 前置声明：spawn 与启动检查共用同一套路径 */
@@ -207,10 +209,35 @@ static int dir_writable(const char* dir) {
     return 1;
 }
 
+/* 读取环境变量并统一成 UTF-8。Windows 的 getenv 返回系统 ACP（中文系统为
+   GBK），直接塞进 UTF-8 路径/界面会变成乱码；这里走宽字符 API 再转 UTF-8。 */
+static void env_u8(const char* name, char* out, int cap) {
+    if (!out || cap <= 0) return;
+    out[0] = 0;
+#ifdef _WIN32
+    wchar_t wn[128], wv[2048];
+    u8w(name, wn, 128);
+    DWORD n = GetEnvironmentVariableW(wn, wv, 2048);
+    if (n > 0 && n < 2048) wu8(wv, out, cap);
+#else
+    const char* v = getenv(name);
+    if (v) snprintf(out, cap, "%s", v);
+#endif
+}
+
 static void detect_progdir(void) {
 #ifdef _WIN32
-    GetModuleFileNameA(NULL, g_progdir, sizeof(g_progdir));
-    char* s = strrchr(g_progdir, '\\'); if (s) *s = 0;
+    /* 必须用 W 版 API：C:\Users\中文用户名\... 用 A 版会按 ACP 截断/转码，
+       后续所有 fopen / CreateProcess 路径都会跟着乱。 */
+    wchar_t wp[2048];
+    DWORD wn = GetModuleFileNameW(NULL, wp, 2048);
+    if (wn > 0 && wn < 2048) {
+        wchar_t* ws = wcsrchr(wp, L'\\'); if (ws) *ws = 0;
+        wu8(wp, g_progdir, sizeof(g_progdir));
+    } else {
+        GetModuleFileNameA(NULL, g_progdir, sizeof(g_progdir));
+        char* s = strrchr(g_progdir, '\\'); if (s) *s = 0;
+    }
 #else
     ssize_t n = readlink("/proc/self/exe", g_progdir, sizeof(g_progdir)-1);
     if (n > 0) { g_progdir[n]=0; char*s=strrchr(g_progdir,'/'); if(s)*s=0; }
@@ -237,7 +264,10 @@ static void detect_progdir(void) {
 static void setup_datadir(void) {
     /* v1.8.0: 管理端(Python UI)可用环境变量固定数据目录，避免同一台机器
        因启动方式不同在 程序目录 / LOCALAPPDATA / ~/.local/share 之间漂移。 */
-    const char* forced = getenv("NIGHTMARE_ROAD_DATA_DIR");
+    const char* forced = NULL;
+    char forced_buf[2048];
+    env_u8("NIGHTMARE_ROAD_DATA_DIR", forced_buf, sizeof(forced_buf));
+    if (forced_buf[0]) forced = forced_buf;
     if (forced && forced[0]) {
         snprintf(g_datadir, sizeof(g_datadir), "%s", forced);
         mkdir_p(g_datadir, "config");
@@ -256,16 +286,19 @@ static void setup_datadir(void) {
     if (dir_writable(prog_models)) {
         snprintf(g_datadir,sizeof(g_datadir),"%s",g_progdir);
     } else {
+        char basebuf[2048];
         const char* base=NULL;
 #ifdef _WIN32
-        base=getenv("LOCALAPPDATA");
-        if(!base || !base[0]) base=getenv("USERPROFILE");
+        env_u8("LOCALAPPDATA", basebuf, sizeof(basebuf));
+        if(!basebuf[0]) env_u8("USERPROFILE", basebuf, sizeof(basebuf));
+        if(basebuf[0]) base=basebuf;
         if(base && base[0])
             snprintf(g_datadir,sizeof(g_datadir),"%s%sNightmareRoad-ET-Server",base,DIRSEP);
         else
             snprintf(g_datadir,sizeof(g_datadir),"%s",g_progdir);
 #else
-        base=getenv("HOME");
+        env_u8("HOME", basebuf, sizeof(basebuf));
+        if(basebuf[0]) base=basebuf;
         if(base && base[0])
             snprintf(g_datadir,sizeof(g_datadir),"%s%s.local%sshare%sNightmareRoad-ET-Server",
                      base,DIRSEP,DIRSEP,DIRSEP);
@@ -1582,7 +1615,7 @@ static int auto_install_engine(void) {
     if (g_engine_autodl_tried) return 0;
     g_engine_autodl_tried = 1;
 #ifdef _WIN32
-    const char* url = "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.0/NightmareRoad-ET-Server-1.9.0-engine-win64.zip";
+    const char* url = "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.1/NightmareRoad-ET-Server-1.9.1-engine-win64.zip";
     char tmp[MAX_PATH], zip[MAX_PATH], cmd[4096];
     GetTempPathA(MAX_PATH, tmp);
     snprintf(zip, sizeof(zip), "%snret-engine.zip", tmp);
@@ -1599,9 +1632,9 @@ static int auto_install_engine(void) {
 #else
     const char* url =
 #ifdef __APPLE__
-        "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.0/NightmareRoad-ET-Server-1.9.0-engine-macos-universal.tar.gz";
+        "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.1/NightmareRoad-ET-Server-1.9.1-engine-macos-universal.tar.gz";
 #else
-        "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.0/NightmareRoad-ET-Server-1.9.0-engine-linux-x86_64.tar.gz";
+        "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/server-1.9.1/NightmareRoad-ET-Server-1.9.1-engine-linux-x86_64.tar.gz";
 #endif
     char cmd[4096];
     snprintf(cmd, sizeof(cmd),
@@ -1753,7 +1786,7 @@ static void serve_home(sock_t c) {
     snprintf(url,sizeof(url),"http://%s:%d", g_recommended_ip, g_cfg.port);
     snprintf(key,sizeof(key),"%s", g_cfg.api_key);
     html_escape(g_cfg.model_id[0]?g_cfg.model_id:"(未选择)", model, sizeof(model));
-    char html[4096];
+    char html[16384];
     snprintf(html,sizeof(html),
 "<!doctype html><html lang=\"zh\"><head><meta charset=\"utf-8\">"
 "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
@@ -2624,13 +2657,23 @@ static void* console_thread(void* arg) {
 }
 
 #ifdef _WIN32
-/* Windows: 设置控制台 UTF-8 + 选中中文字体 */
+/* Windows: 设置控制台 UTF-8 + 选中中文字体。旧版只设输出代码页、
+   字体写死 "Microsoft YaHei Mono"（很多系统没有这个字体），中文仍会
+   显示成方框/乱码；这里输入输出代码页一起设，并逐个尝试可用字体。 */
 static void win_utf8(void) {
     SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
     HANDLE h=GetStdHandle(STD_OUTPUT_HANDLE);
-    CONSOLE_FONT_INFOEX fi; ZeroMemory(&fi,sizeof(fi)); fi.cbSize=sizeof(fi);
-    fi.dwFontSize.Y=16; wcscpy(fi.FaceName,L"Microsoft YaHei Mono");
-    SetCurrentConsoleFontEx(h, FALSE, &fi);
+    if (h == INVALID_HANDLE_VALUE || h == NULL) return;
+    DWORD mode=0;
+    if (GetConsoleMode(h,&mode)) SetConsoleMode(h,mode|ENABLE_PROCESSED_OUTPUT|ENABLE_WRAP_AT_EOL_OUTPUT);
+    const wchar_t* fonts[] = {L"Microsoft YaHei UI", L"Microsoft YaHei", L"NSimSun", L"SimSun", L"Consolas"};
+    for (size_t i=0;i<sizeof(fonts)/sizeof(fonts[0]);i++) {
+        CONSOLE_FONT_INFOEX fi; ZeroMemory(&fi,sizeof(fi)); fi.cbSize=sizeof(fi);
+        fi.dwFontSize.Y=16; fi.FontFamily=FF_DONTCARE; fi.FontWeight=FW_NORMAL;
+        wcsncpy(fi.FaceName,fonts[i],LF_FACESIZE-1);
+        if (SetCurrentConsoleFontEx(h,FALSE,&fi)) break;
+    }
 }
 #endif
 
@@ -2695,11 +2738,11 @@ static void wu8(const wchar_t* w, char* s, int sn){
     if(n<=0 && sn>0) s[0]=0;
 }
 static void ui_set_text(HWND parent, int id, const char* utf8){
-    wchar_t w[1024]; u8w(utf8,w,1024);
+    wchar_t w[4096]; u8w(utf8,w,4096);
     SetWindowTextW(GetDlgItem(parent,id),w);
 }
 static void ui_msg(HWND parent,const char* utf8){
-    wchar_t w[600], t[64]; u8w(utf8,w,600); u8w("提示",t,64);
+    wchar_t w[1024], t[64]; u8w(utf8,w,1024); u8w("提示",t,64);
     MessageBoxW(parent,w,t,MB_OK|MB_ICONINFORMATION);
 }
 
@@ -2755,7 +2798,7 @@ static void ui_set_clipboard(HWND owner, const char* utf8) {
 }
 static char g_addr_disp[256];
 static void ui_refresh(HWND h){
-    char buf[600];
+    char buf[4096];
     snprintf(buf,sizeof(buf),"服务地址（点击复制）: %s", g_addr_disp);
     ui_set_text(h,IDC_COPY_ADDR,buf);
     snprintf(buf,sizeof(buf),"API Key（点击复制）: %s", g_cfg.api_key);
@@ -2867,13 +2910,15 @@ static void rent_show(HWND owner){
 static LRESULT CALLBACK WndProc(HWND h,UINT m,WPARAM w,LPARAM l){
     switch(m){
     case WM_CREATE: {
-        /* 新宋体 NSimSun（回退 SimSun），明确 GB2312_CHARSET 以正确渲染简体中文 */
-        gh_font=CreateFontW(16,0,0,0,FW_NORMAL,0,0,0,GB2312_CHARSET,
-                            OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,
-                            DEFAULT_PITCH|FF_DONTCARE,L"NSimSun");
-        if(!gh_font) gh_font=CreateFontW(16,0,0,0,FW_NORMAL,0,0,0,GB2312_CHARSET,
-                            OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,
-                            DEFAULT_PITCH|FF_DONTCARE,L"SimSun");
+        /* 优先用微软雅黑；旧版写死 NSimSun + GB2312_CHARSET，英文系统/精简
+           系统缺字体时中文会变方框。DEFAULT_CHARSET 让 GDI 自动回退。 */
+        const wchar_t* uiFonts[] = {L"Microsoft YaHei UI", L"Microsoft YaHei", L"NSimSun", L"SimSun"};
+        for (size_t fi=0; fi<sizeof(uiFonts)/sizeof(uiFonts[0]) && !gh_font; fi++) {
+            gh_font=CreateFontW(16,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,
+                                OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,
+                                DEFAULT_PITCH|FF_DONTCARE,uiFonts[fi]);
+        }
+        if(!gh_font) gh_font=(HFONT)GetStockObject(DEFAULT_GUI_FONT);
         HWND c;
         c=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,10,8,540,30,h,(HMENU)IDC_COPY_ADDR,NULL,NULL); SendMessageW(c,WM_SETFONT,(WPARAM)gh_font,1);
         c=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,10,44,540,30,h,(HMENU)IDC_COPY_KEY,NULL,NULL); SendMessageW(c,WM_SETFONT,(WPARAM)gh_font,1);
@@ -3043,6 +3088,7 @@ static void run_diag(void) {
 }
 
 int main(int argc, char** argv) {
+    setlocale(LC_ALL, "");
     LOG_INIT();
 #ifdef _WIN32
     win_utf8();

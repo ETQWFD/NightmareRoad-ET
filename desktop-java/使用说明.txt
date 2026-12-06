@@ -1,0 +1,50 @@
+NIGTM 桌面版 4.0.2（desktop.1）
+================================
+把手机版 NIGTM 的界面与本地出图能力搬到 Windows，原生窗口，不是模拟器。
+
+启动
+----
+双击 NIGTM.exe。首次启动会在 %APPDATA%\NIGTM 建立数据目录。
+
+模型
+----
+“模型”页列出 37 个可在 CPU 上运行的 SD1.5 模型：
+· 点“下载”走 HuggingFace，失败自动切 hf-mirror 与 ModelScope 国内源；
+· 模型卡片任意位置都可点，不必非要点小按钮；
+· 支持断点续传，2GB 文件中断后再次点击会接着下；
+· 下完变成“使用”，点卡片或“使用”都能进生成页。
+NPU 模型是手机端专用，电脑版 CPU 引擎不支持，会显示锁定说明。
+
+生成
+----
+提示词支持中英文；画幅 1:1 / 3:4 / 4:3 / 9:16 / 16:9；
+清晰度 512 / 640 / 768；采样器 6 种；步数、CFG、种子、数量可调。
+生成时实时显示 proj 预览帧（不依赖额外 TAESD 模型），完成后自动保存到：
+%APPDATA%\NIGTM\outputs
+可点“保存图片”另存，或“目录”打开输出文件夹。
+
+图片社区
+--------
+一次读取 png/index.json 拿全量列表，缩略图按需加载；
+国内按 gh-proxy → ghfast → jsDelivr → raw 自动切换，打开即出图。
+桌面版默认开启“社区内容保护”，缩略图会先模糊显示并可辨认构图；
+全屏查看前会二次确认，可在设置里关闭保护。
+
+设置
+----
+模型/输出目录、CPU 线程数、缓存清理、内容保护开关、版本信息。
+
+技术
+----
+界面：Java 21 + Swing 手绘 Material 组件（无第三方 UI 库）
+引擎：stable-diffusion.cpp（sd-cli.exe / ggml*.dll，MIT License）
+运行时：Eclipse Temurin JRE 21（GPLv2 + Classpath Exception）
+
+数据目录
+--------
+%APPDATA%\NIGTM\models    模型
+%APPDATA%\NIGTM\outputs   成品图
+%APPDATA%\NIGTM\tmp       预览帧/临时文件
+%APPDATA%\NIGTM\config.json 设置
+
+卸载程序不会删除作品与模型；需要彻底清理时手动删除上述目录。

@@ -14,7 +14,7 @@ public final class AppEnv {
     public static Path modelsDir;
     public static Path outputsDir;
     public static Path tmpDir;
-    public static String version = "4.0.1-desktop.1";
+    public static String version = "4.0.2-desktop.1";
 
     public static void init() {
         try {

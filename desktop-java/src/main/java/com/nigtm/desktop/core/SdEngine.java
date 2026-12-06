@@ -82,7 +82,10 @@ public final class SdEngine {
                         "--sampling-method", samplerToCli(r.sampler),
                         "-t", String.valueOf(Math.max(1, r.threads)),
                         "--seed", String.valueOf(seed + i),
-                        "--preview", "vae",
+                        // stable-diffusion.cpp 的预览方法里 vae 每一步都解码，
+                        // CPU 上会把出图拖得很慢；proj 不依赖额外 TAESD 模型，
+                        // 作为实时预览更轻，完成图仍由 VA 解码。
+                        "--preview", "proj",
                         "--preview-path", AppEnv.tmpDir.resolve("pv_%03d.png").toString(),
                         "--preview-interval", String.valueOf(interval),
                         "-o", out.toString()));

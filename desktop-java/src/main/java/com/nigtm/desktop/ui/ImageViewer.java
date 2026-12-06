@@ -28,11 +28,17 @@ public final class ImageViewer {
         dlg.setBackground(new Color(0, 0, 0, 210));
 
         JPanel root = new JPanel(new BorderLayout()) {
-            BufferedImage image = img;
+            /** 首帧占位图（生成结果）；社区原图始终从 client property 读取。 */
+            final BufferedImage placeholder = img;
             @Override protected void paintComponent(Graphics g) {
                 Graphics2D g2 = Theme.g2(g);
                 g2.setColor(new Color(0x07080F));
                 g2.fillRect(0, 0, getWidth(), getHeight());
+                // 旧版把 image 保存在匿名类字段里，社区原图加载完只写了
+                // client property，字段永远是 null，于是全屏查看器一直停在
+                // “正在加载原图…”。这里每一帧都重新取当前图片。
+                BufferedImage image = (BufferedImage) getClientProperty("img");
+                if (image == null) image = placeholder;
                 if (image != null) {
                     UI.drawContain(g2, image, 10, 56, getWidth() - 20, getHeight() - 118);
                 } else {
@@ -88,9 +94,23 @@ public final class ImageViewer {
 
         if (item != null) {
             new Thread(() -> {
+                // 先拿 768px 缩略图占位，避免全屏窗口长时间只有一句加载提示；
+                // 原图随后替换，不覆盖已经到达的原图。
+                BufferedImage quick = GalleryClient.image(item.thumbs);
+                if (quick != null) {
+                    SwingUtilities.invokeLater(() -> {
+                        if (root.getClientProperty("img") == null) {
+                            root.putClientProperty("img", quick);
+                            root.repaint();
+                        }
+                    });
+                }
                 BufferedImage full = GalleryClient.image(item.pngs);
                 SwingUtilities.invokeLater(() -> {
-                    if (full == null) { UI.toast(root, "原图加载失败，请检查网络"); return; }
+                    if (full == null) {
+                        if (quick == null) UI.toast(root, "原图加载失败，请检查网络");
+                        return;
+                    }
                     root.putClientProperty("img", full);
                     root.repaint();
                 });
