@@ -402,6 +402,7 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
     var restoreUseOpenCL by remember { mutableStateOf(false) }
     var showRestoreModelPicker by remember { mutableStateOf(false) }
     var showCloudBackupDialog by remember { mutableStateOf(false) }
+    var showEmailLoginDialog by remember { mutableStateOf(false) }
     // et.70: top-level parallel tabs — 生成(0) / 修图(1).
     var homeTab by remember { mutableStateOf(0) }
     var showEditPicker by remember { mutableStateOf(false) }
@@ -476,6 +477,8 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                             progress = state.progress,
                             downloadedBytes = state.downloadedBytes,
                             totalBytes = state.totalBytes,
+                            speedBytesPerSecond = state.speedBytesPerSecond,
+                            sourceHost = state.sourceHost,
                         )
                     }
                 }
@@ -941,6 +944,10 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
         CloudBackupDialog(onDismiss = { showCloudBackupDialog = false })
     }
 
+    if (showEmailLoginDialog) {
+        EmailLoginDialog(onDismiss = { showEmailLoginDialog = false })
+    }
+
     if (showGiftDialog) {
         AlertDialog(
             onDismissRequest = { showGiftDialog = false },
@@ -1308,14 +1315,53 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                 },
             )
         } else if (blockReason != null) {
+            val freeBytes =
+                io.github.xororz.localdream.utils.DeviceCapabilities.freeStorageBytes(context)
+            val canStoreAnyway = model.storageRequiredBytes <= 0L ||
+                freeBytes >= model.storageRequiredBytes
             AlertDialog(
                 onDismissRequest = { showDownloadConfirm = null },
                 title = { Text(stringResource(R.string.download_block_title)) },
-                text = { Text(blockReason) },
+                text = {
+                    Text(
+                        blockReason + if (canStoreAnyway) {
+                            "\n\n你仍然可以只下载保存（${model.approximateSize}）。" +
+                                "本机如果没有对应芯片/内存，下载后不能直接运行，" +
+                                "需要换支持该模型的 64 位设备使用。\n\n" +
+                                "下载前会实测 ModelScope、hf-mirror、HuggingFace，" +
+                                "自动选当前能连通且最快的节点；失败会换源。"
+                        } else {
+                            "\n\n可用存储不足，清理空间后再试。"
+                        },
+                    )
+                },
                 confirmButton = {
-                    TextButton(onClick = { showDownloadConfirm = null }) {
-                        Text(stringResource(R.string.confirm))
+                    if (canStoreAnyway) {
+                        TextButton(
+                            onClick = {
+                                val target = model
+                                showDownloadConfirm = null
+                                downloadingModel = target
+                                currentProgress = null
+                                isConverting = false
+                                conversionProgress = ""
+                                target.startDownload(context)
+                            },
+                        ) { Text("仍然下载") }
+                    } else {
+                        TextButton(onClick = { showDownloadConfirm = null }) {
+                            Text(stringResource(R.string.confirm))
+                        }
                     }
+                },
+                dismissButton = if (canStoreAnyway) {
+                    {
+                        TextButton(onClick = { showDownloadConfirm = null }) {
+                            Text(stringResource(R.string.cancel))
+                        }
+                    }
+                } else {
+                    null
                 },
             )
         } else {
@@ -1323,7 +1369,12 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                 onDismissRequest = { showDownloadConfirm = null },
                 title = { Text(stringResource(R.string.download_model)) },
                 text = {
-                    Text(stringResource(R.string.download_model_hint, model.name))
+                    Text(
+                        stringResource(R.string.download_model_hint, model.name) +
+                            "\n\n下载前会实测 ModelScope、hf-mirror、HuggingFace 三个源，" +
+                            "按真实 64KB 吞吐选当前最快的可用节点；中途断开保留断点，" +
+                            "下次从断点继续，不再从 0 开始。",
+                    )
                 },
                 confirmButton = {
                     TextButton(
@@ -1636,7 +1687,17 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.cloud_backup_title)) },
+                                text = { Text("邮箱登录 / 注册") },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Person, contentDescription = null)
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    showEmailLoginDialog = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("GitHub / Gitee 云备份") },
                                 leadingIcon = {
                                     Icon(Icons.Default.Cloud, contentDescription = null)
                                 },
@@ -2059,6 +2120,35 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                 ) {
                     item {
                         Column {
+                            Text("账号与登录", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "邮箱登录只负责邮箱账号、头像、昵称与图片文件夹；GitHub/Gitee 云备份单独用一个入口，令牌输入不会再被邮箱表单挤住。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
+                            )
+                            val emailSigned = io.github.xororz.localdream.account.EmailAccount.isSignedIn(context)
+                            OutlinedButton(
+                                onClick = { showEmailLoginDialog = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    if (emailSigned) {
+                                        "邮箱账号：${io.github.xororz.localdream.account.EmailAccount.signedInEmail(context)}（管理/退出）"
+                                    } else {
+                                        "邮箱登录 / 注册"
+                                    },
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = { showCloudBackupDialog = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("GitHub / Gitee 云备份登录（私人令牌 / 一键授权）") }
+                        }
+                    }
+                    item {
+                        Column {
                             Text("应用图标", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "换一个桌面图标，几秒后自动刷新；历史图标都留在这里，随时可以换回来。",
@@ -2380,7 +2470,7 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                                     value = when (selectedSource) {
                                         "huggingface" -> "https://huggingface.co/"
                                         "hf-mirror" -> "https://hf-mirror.com/"
-                                        "modelscope" -> "https://modelscope.cn/ （魔搭 · 国内最快 · 推荐）"
+                                        "modelscope" -> "ModelScope 魔搭（自动测速 · 国内推荐）"
                                         else -> tempBaseUrl
                                     },
                                     onValueChange = {
@@ -3308,6 +3398,24 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+
+                if (progress.speedBytesPerSecond > 0L || progress.sourceHost.isNotBlank()) {
+                    Text(
+                        text = buildString {
+                            if (progress.speedBytesPerSecond > 0L) {
+                                append("${formatBytes(progress.speedBytesPerSecond)}/s")
+                            }
+                            if (progress.sourceHost.isNotBlank()) {
+                                if (isNotEmpty()) append(" · ")
+                                append("节点 ${progress.sourceHost}")
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         } ?: Column(
             horizontalAlignment = Alignment.CenterHorizontally,

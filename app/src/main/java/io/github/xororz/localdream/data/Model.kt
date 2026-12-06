@@ -68,7 +68,13 @@ private fun getDeviceSoc(): String =
     io.github.xororz.localdream.utils.DeviceCapabilities.socModel().ifBlank { "CPU" }
 
 @Immutable
-data class DownloadProgress(val progress: Float, val downloadedBytes: Long, val totalBytes: Long)
+data class DownloadProgress(
+    val progress: Float,
+    val downloadedBytes: Long,
+    val totalBytes: Long,
+    val speedBytesPerSecond: Long = 0L,
+    val sourceHost: String = "",
+)
 
 val chipsetModelSuffixes = mapOf(
     "SM8475" to "8gen1",
@@ -316,16 +322,21 @@ data class Model(
         val ZIMAGE_PACKAGE_FILES = listOf(
             "Kijai/Z-Image_comfy_fp8_scaled/resolve/main/" +
                 "z-image-turbo_fp8_scaled_e4m3fn_KJ.safetensors|dit.safetensors",
-            "zhiyuanasad/z_image_turbo_adreno/resolve/main/llm.gguf|llm.gguf",
-            "zhiyuanasad/z_image_turbo_adreno/resolve/main/vae.safetensors|vae.safetensors",
+            // et.268: the original zhiyuanasad Adreno repo is HF-only and its
+            // LFS CDN is often unreachable on mobile. Qwen3-4B Q4_0 is the same
+            // Qwen3 text-encoder family and is mirrored at full speed on
+            // ModelScope; the native loader reads the GGUF, not a vendor tag.
+            "unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_0.gguf|llm.gguf",
+            // Same 335 MB upstream VAE, mirrored on ModelScope.
+            "Comfy-Org/z_image_turbo/resolve/main/split_files/vae/ae.safetensors|vae.safetensors",
             "Tongyi-MAI/Z-Image-Turbo/resolve/main/tokenizer/tokenizer.json|tokenizer.json",
         )
 
         val KLEIN_PACKAGE_FILES = listOf(
             "black-forest-labs/FLUX.2-klein-4b-fp8/resolve/main/" +
                 "flux-2-klein-4b-fp8.safetensors|dit.safetensors",
-            "zhiyuanasad/flux2_klein_adreno/resolve/main/llm.gguf|llm.gguf",
-            "zhiyuanasad/flux2_klein_adreno/resolve/main/vae.safetensors|vae.safetensors",
+            "unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_0.gguf|llm.gguf",
+            "Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors|vae.safetensors",
             "Qwen/Qwen3-4B/resolve/main/tokenizer.json|tokenizer.json",
         )
 
@@ -368,7 +379,7 @@ data class Model(
         // projector, tokenizer and VAE are identical to the stock package, only
         // dit.gguf changes. Same native "qwen21" pipeline handles it.
         val QWEN_IMAGE_2_1_UC_PACKAGE_FILES = listOf(
-            "abenzerps/Qwen-Image-2.1-Uncensored-GGUF/resolve/main/" +
+            "sdadfas/Qwen-Image-2.1-Uncensored-GGUF/resolve/main/" +
                 "qwen-image-2.1-UC-Q4_0.gguf|dit.gguf",
             "bartowski/Qwen_Qwen3-VL-8B-Instruct-GGUF/resolve/main/" +
                 "Qwen_Qwen3-VL-8B-Instruct-Q4_0.gguf|llm.gguf",
@@ -396,7 +407,7 @@ data class Model(
         // Higher-quality uncensored DiT (UC Q5_K_M, 5.22GB); support files
         // identical to the other Qwen 2.1 packages.
         val QWEN_IMAGE_2_1_UC_Q5_PACKAGE_FILES = listOf(
-            "abenzerps/Qwen-Image-2.1-Uncensored-GGUF/resolve/main/" +
+            "sdadfas/Qwen-Image-2.1-Uncensored-GGUF/resolve/main/" +
                 "qwen-image-2.1-UC-Q5_K_M.gguf|dit.gguf",
             "bartowski/Qwen_Qwen3-VL-8B-Instruct-GGUF/resolve/main/" +
                 "Qwen_Qwen3-VL-8B-Instruct-Q4_0.gguf|llm.gguf",
@@ -469,12 +480,63 @@ data class Model(
         ): Boolean {
             val modelDir = File(getModelsDir(context), modelId)
             val marker = markerFileName(ditKind)
-            if (marker.isEmpty() || !File(modelDir, marker).isFile) return false
+            val markerFile = File(modelDir, marker)
+            if (marker.isEmpty() || !markerFile.isFile) return false
+            val expectedSizes = runCatching {
+                markerFile.readLines().mapNotNull { line ->
+                    val name = line.substringBefore('|', "")
+                    val size = line.substringAfter('|', "").toLongOrNull()
+                    if (name.isNotEmpty() && size != null) name to size else null
+                }.toMap()
+            }.getOrDefault(emptyMap())
             return packageFiles.all { entry ->
                 val remote = entry.substringBefore('|')
                 val local = entry.substringAfter('|', remote.substringAfterLast('/'))
-                File(modelDir, local).let { it.isFile && it.length() > 0L }
+                val file = File(modelDir, local)
+                if (!file.isFile || file.length() <= 0L) return@all false
+                val expected = expectedSizes[local]
+                if (expected != null && expected > 0L) {
+                    file.length() == expected
+                } else {
+                    plausibleModelFile(file)
+                }
             }
+        }
+
+        private fun plausibleModelFile(file: File): Boolean {
+            if (file.length() < 2L) return false
+            val name = file.name.lowercase()
+            if (name.endsWith(".gguf")) {
+                return runCatching {
+                    val b = ByteArray(4)
+                    file.inputStream().use { it.read(b) } == 4 &&
+                        b[0] == 'G'.code.toByte() && b[1] == 'G'.code.toByte() &&
+                        b[2] == 'U'.code.toByte() && b[3] == 'F'.code.toByte()
+                }.getOrDefault(false)
+            }
+            if (name.endsWith(".safetensors")) {
+                return runCatching {
+                    val b = ByteArray(8)
+                    file.inputStream().use { it.read(b) }
+                    var len = 0L
+                    for (i in 7 downTo 0) len = (len shl 8) or (b[i].toLong() and 0xFF)
+                    if (len <= 0L || len > 100L * 1024 * 1024 || file.length() < 8L + len) {
+                        return@runCatching false
+                    }
+                    val probe = ByteArray(minOf(len, 64L).toInt())
+                    file.inputStream().use { input ->
+                        input.skip(8)
+                        input.read(probe)
+                    }
+                    String(probe).trimStart().startsWith("{")
+                }.getOrDefault(false)
+            }
+            if (name.endsWith(".json")) {
+                return runCatching {
+                    file.readText().trimStart().let { it.startsWith("{") || it.startsWith("[") }
+                }.getOrDefault(false)
+            }
+            return true
         }
 
         private fun markerFileName(ditKind: String): String = when (ditKind) {
@@ -1001,7 +1063,10 @@ class ModelRepository private constructor(private val context: Context) {
             runOnCpu = false,
             ditKind = "zimage",
             ramRequiredBytes = 14L * 1024 * 1024 * 1024,
-            storageRequiredBytes = 10L * 1000 * 1000 * 1000,
+            // 6.16 GB DiT + 2.38 GB text encoder + 0.34 GB VAE + tokenizer
+            // = 8.88 GB. Keep a small install margin, but do not block a
+            // download-only phone that has 9 GB free with an arbitrary 10 GB.
+            storageRequiredBytes = 9_300_000_000L,
         )
     }
 
@@ -1034,7 +1099,8 @@ class ModelRepository private constructor(private val context: Context) {
             runOnCpu = false,
             ditKind = "klein",
             ramRequiredBytes = 16L * 1024 * 1024 * 1024,
-            storageRequiredBytes = 8L * 1000 * 1000 * 1000,
+            // 4.07 GB DiT + 2.38 GB encoder + 0.34 GB VAE = 6.79 GB.
+            storageRequiredBytes = 7_200_000_000L,
         )
     }
 

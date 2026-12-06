@@ -10,6 +10,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import io.github.xororz.localdream.R
+import io.github.xororz.localdream.data.GenerationPreferences
 import io.github.xororz.localdream.data.Model
 import io.github.xororz.localdream.ui.screens.LoRAFile
 import io.github.xororz.localdream.ui.screens.convertCustomModel
@@ -17,6 +18,8 @@ import io.github.xororz.localdream.utils.Http
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.async
@@ -27,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -59,95 +63,139 @@ class ModelDownloadService : Service() {
         .protocols(listOf(Protocol.HTTP_1_1))
         .build()
 
-    /**
-     * Builds the list of source URLs to try for one file: the requested URL
-     * first, then the Hugging Face <-> hf-mirror counterpart. This keeps
-     * downloads working whether the official site or the China mirror is the
-     * reachable one on the current network.
-     */
-    private fun mirrorCandidates(url: String): List<String> {
-        // et.99: prefer hf-mirror.com first (huggingface.co blocked/timeout in CN).
-        // et.251：原来只替换 "//huggingface.co" 这一种写法，而下载直链经常是
-        // cdn-lfs.huggingface.co / cdn-lfs-us-1.hf.co / *.hf.co 这些主机，
-        // 于是原样去连被墙的主机、重定向后报 "Unable to resolve host
-        // huggingface.co"（这正是 Z-Image Turbo 下载失败的原因）。
-        // 现在按主机判断：只要主机属于 HF 家族，就整体换成 hf-mirror.com，
-        // 路径与查询串原样保留。
-        fun hostOf(u: String): String? = runCatching {
-            java.net.URI(u).host?.lowercase()
-        }.getOrNull()
+    private val generationPreferences by lazy {
+        GenerationPreferences(applicationContext)
+    }
 
-        val host = hostOf(url)
-        val isHf = host != null &&
-            (host == "huggingface.co" || host.endsWith(".huggingface.co") ||
-                host == "hf.co" || host.endsWith(".hf.co"))
-        val isMirror = host != null && (host == "hf-mirror.com" || host.endsWith(".hf-mirror.com"))
+    // Small ranged GETs used only to rank sources. They are separate from the
+    // download client so a non-responding official HF endpoint cannot make the
+    // whole model download wait for the 30 s body timeout.
+    private val probeClient by lazy {
+        client.newBuilder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .callTimeout(9, TimeUnit.SECONDS)
+            .build()
+    }
 
-        fun swapHost(u: String, newHost: String): String? = runCatching {
-            val uri = java.net.URI(u)
-            val port = uri.port
-            val sb = StringBuilder("https://").append(newHost)
-            if (port > 0) sb.append(':').append(port)
-            sb.append(uri.rawPath ?: "")
-            if (uri.rawQuery != null) sb.append('?').append(uri.rawQuery)
-            sb.toString()
-        }.getOrNull()
+    // Human-readable download diagnostics surfaced in the UI. The speed is a
+    // rolling window, not an average, so a source that starts fast then stalls
+    // does not keep displaying its old burst speed.
+    @Volatile
+    private var activeHost: String = ""
+    private var speedSampleAt: Long = 0L
+    private var speedSampleBytes: Long = 0L
 
-        if (isHf) {
-            val mirror = swapHost(url, "hf-mirror.com")
-            val out = linkedSetOf<String>()
-            if (mirror != null) out += mirror
-            out += url
-            // 兜底：镜像也有 CDN 主机时再试一次裸域名形态
-            runCatching {
-                val uri = java.net.URI(url)
-                out += "https://hf-mirror.com" + (uri.rawPath ?: "")
+    private fun speedSince(done: Long): Long = synchronized(this) {
+        val now = System.currentTimeMillis()
+        if (speedSampleAt == 0L) {
+            speedSampleAt = now
+            speedSampleBytes = done
+            0L
+        } else {
+            val elapsed = now - speedSampleAt
+            if (elapsed < 350L) {
+                lastSpeedBps
+            } else {
+                val delta = (done - speedSampleBytes).coerceAtLeast(0L)
+                val bps = delta * 1000L / elapsed
+                speedSampleAt = now
+                speedSampleBytes = done
+                lastSpeedBps = bps
+                bps
             }
-            return out.toList()
         }
-        if (isMirror) {
-            val official = swapHost(url, "huggingface.co")
-            val out = linkedSetOf(url)
-            if (official != null) out += official
-            return out.toList()
-        }
-        return listOf(url)
     }
 
-    // et.117: HEAD each mirror and (a) sort by latency, (b) capture the real
-    // Content-Length so downloadFile can pin total and use an exact byte range.
-    // A HEAD that answers 2xx but carries no body (the common case) is fine;
-    // only non-2xx / no-length candidates drop to the back of the list.
-    private fun pickFastest(url: String): List<String> {
-        val cands = mirrorCandidates(url)
+    private var lastSpeedBps: Long = 0L
+
+    private fun resetSpeedWindow() = synchronized(this) {
+        speedSampleAt = 0L
+        speedSampleBytes = 0L
+        lastSpeedBps = 0L
+    }
+
+    private val hostSpeed = ConcurrentHashMap<String, Long>()
+    private val hostReachable = ConcurrentHashMap<String, Boolean>()
+
+    /**
+     * Every viable source for [url], including ModelScope. The old build only
+     * knew Hugging Face and hf-mirror; selecting "ModelScope 国内最快" in
+     * settings therefore changed nothing for DiT packages, and files such as
+     * Z-Image Turbo stayed on an unreachable LFS CDN.
+     */
+    private fun mirrorCandidates(
+        url: String,
+        preferred: String,
+        customBase: String? = null,
+    ): List<String> = ModelSources.candidates(url, preferred, customBase)
+
+    /**
+     * Rank sources by an actual ranged read, not by HEAD latency. Several
+     * mirrors answer HEAD in 20 ms and then redirect the body to a CDN that
+     * delivers 20 KB/s; picking on HEAD alone is what made the "fast" source
+     * feel slower than the official one.
+     */
+    private suspend fun pickFastest(
+        url: String,
+        preferred: String,
+        customBase: String? = null,
+    ): List<String> {
+        val cands = mirrorCandidates(url, preferred, customBase)
         if (cands.size <= 1) return cands
-        return cands.map { u ->
-            val t = measureLatency(u)
-            u to (t ?: Long.MAX_VALUE)
-        }.sortedBy { it.second }.map { it.first }
+        // Probe each host once per service run; the package has several files
+        // from the same host and re-probing 6 GB files' hosts 5 times only
+        // delays the download.
+        val unknown = cands.filter { hostReachable[hostOf(it)] == null }
+        if (unknown.isNotEmpty()) {
+            coroutineScope {
+                unknown.map { u ->
+                    async(Dispatchers.IO) { u to probeSource(u) }
+                }.awaitAll().forEach { (u, result) ->
+                    val host = hostOf(u)
+                    hostReachable[host] = result != null
+                    if (result != null) {
+                        hostSpeed[host] = maxOf(hostSpeed[host] ?: 0L, result)
+                    }
+                }
+            }
+        }
+        return cands.sortedWith(
+            compareByDescending<String> { hostReachable[hostOf(it)] == true }
+                .thenByDescending { hostSpeed[hostOf(it)] ?: 0L },
+        )
     }
 
-    /** Latency of a HEAD request, or null when the mirror is unreachable. */
-    private fun measureLatency(u: String): Long? {
-        val c = (runCatching { java.net.URL(u).openConnection() as java.net.HttpURLConnection }
-            .getOrNull() ?: return null).apply {
-            requestMethod = "HEAD"
-            connectTimeout = 4000
-            readTimeout = 4000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12)")
-        }
-        return try {
-            val s = System.nanoTime()
-            val code = c.responseCode
-            // A HEAD response legitimately has no body; do not read one.
-            val ms = (System.nanoTime() - s) / 1_000_000
-            if (code in 200..399) ms else null
-        } catch (e: Exception) {
-            null
-        } finally {
-            runCatching { c.disconnect() }
-        }
+    private fun hostOf(url: String): String = runCatching {
+        URI(url).host?.lowercase().orEmpty()
+    }.getOrDefault("")
+
+    /**
+     * Reads at most 64 KiB with a Range request and returns bytes/second, or
+     * null when the source is unreachable / returns an error. A 200 response
+     * to a Range request is fine: we close the body after the first chunk and
+     * never keep it.
+     */
+    private fun probeSource(url: String): Long? {
+        val started = System.nanoTime()
+        return runCatching {
+            val request = Request.Builder()
+                .url(url)
+                .header("Range", "bytes=0-65535")
+                .header("Accept-Encoding", "identity")
+                .header("Cache-Control", "no-cache")
+                .header("User-Agent", "NightmareRoad-ET/download-probe")
+                .build()
+            probeClient.newCall(request).execute().use { response ->
+                if (response.code !in 200..399) return null
+                val body = response.body ?: return null
+                val buffer = ByteArray(64 * 1024)
+                val read = body.byteStream().use { input -> input.read(buffer) }
+                if (read <= 0) return null
+                val elapsedMs = ((System.nanoTime() - started) / 1_000_000).coerceAtLeast(1L)
+                read * 1000L / elapsedMs
+            }
+        }.getOrNull()
     }
 
     /** (HEAD code, authoritative Content-Length) for [url]; length -1 when unknown. */
@@ -222,6 +270,8 @@ class ModelDownloadService : Service() {
             val progress: Float,
             val downloadedBytes: Long,
             val totalBytes: Long,
+            val speedBytesPerSecond: Long = 0L,
+            val sourceHost: String = "",
         ) : DownloadState()
 
         data class Extracting(val modelId: String) : DownloadState()
@@ -328,7 +378,10 @@ class ModelDownloadService : Service() {
                 if (!tempDir.exists()) tempDir.mkdirs()
 
                 if (modelType == TYPE_MULTI_FILE) {
-                    downloadPackageFiles(modelId, modelName, fileUrl, fileNames, markerFile)
+                    val preferred = generationPreferences.getSelectedSource()
+                    downloadPackageFiles(
+                        modelId, modelName, fileUrl, fileNames, markerFile, preferred,
+                    )
                     _downloadState.value = DownloadState.Success(modelId)
                     updateNotification(modelName, 100f, true)
                     withContext(Dispatchers.Main) {
@@ -344,7 +397,8 @@ class ModelDownloadService : Service() {
                 // this file's leftover bytes instead of starting from zero.
                 tempFile = File(tempDir, "${modelId}_$modelType.part")
 
-                downloadFile(fileUrl, tempFile, modelId, modelName)
+                val preferred = generationPreferences.getSelectedSource()
+                downloadFile(fileUrl, tempFile, modelId, modelName, preferred = preferred)
 
                 when (modelType) {
                     TYPE_SD -> {
@@ -475,8 +529,11 @@ class ModelDownloadService : Service() {
         baseUrl: String,
         fileNames: List<String>,
         markerFile: String?,
+        preferred: String,
     ) = withContext(Dispatchers.IO) {
         require(fileNames.isNotEmpty()) { "empty package file list" }
+        resetSpeedWindow()
+        activeHost = ""
         val modelDir = File(getModelsDir(), modelId).apply { mkdirs() }
         val base = baseUrl.removeSuffix("/")
 
@@ -489,7 +546,10 @@ class ModelDownloadService : Service() {
             remote to local
         }
 
-        val sizes = parts.associate { (remote, _) -> remote to remoteSize("$base/$remote") }
+        val sizes = LinkedHashMap<String, Long>()
+        for ((remote, _) in parts) {
+            sizes[remote] = remoteSize("$base/$remote", preferred)
+        }
         val totalBytes = sizes.values.sumOf { it.coerceAtLeast(0L) }
         var completedBytes = 0L
 
@@ -501,6 +561,11 @@ class ModelDownloadService : Service() {
                 Log.i(TAG, "Package file already complete: $local")
                 continue
             }
+            if (dest.exists() && expected <= 0 && validateModelFile(dest, local)) {
+                completedBytes += dest.length()
+                Log.i(TAG, "Package file present and valid: $local")
+                continue
+            }
             val part = File(modelDir, "$local.part")
             downloadFile(
                 url = "$base/$remote",
@@ -509,40 +574,124 @@ class ModelDownloadService : Service() {
                 modelName = modelName,
                 packageOffset = completedBytes,
                 packageTotal = totalBytes,
+                preferred = preferred,
             )
             if (dest.exists()) dest.delete()
             if (!part.renameTo(dest)) throw IOException("Failed to install $local")
+            // Validate the finished bytes before calling it installed: an HTML
+            // error page or an LFS pointer saved under .safetensors used to be
+            // renamed into place and only exploded when the native loader ran.
+            if (!validateModelFile(dest, local)) {
+                dest.delete()
+                throw IOException("Downloaded $local is not a valid model file")
+            }
             completedBytes += if (expected > 0) expected else dest.length()
         }
 
         // Written last: it is what marks the package complete to the scanner,
         // so an interrupted download never looks like an installed model.
-        if (!markerFile.isNullOrEmpty()) File(modelDir, markerFile).createNewFile()
+        // et.268: include each file's final size, so a later refresh can tell a
+        // real package from an old/truncated one instead of trusting non-empty
+        // files forever.
+        if (!markerFile.isNullOrEmpty()) {
+            val manifest = parts.joinToString("\n") { (_, local) ->
+                "$local|${File(modelDir, local).length()}"
+            }
+            File(modelDir, markerFile).writeText(manifest)
+        }
     }
 
     /**
-     * Drops the ".part" files a multi-file download leaves behind.
-     *
-     * Each part is written from the start rather than resumed, so a leftover
-     * one is dead weight - and at DiT package sizes that is gigabytes the user
-     * cannot see. Files that already finished keep their final name and stay,
-     * which is what lets the next attempt skip them.
+     * Cleans only the non-resumable segment scratch of a failed 4-connection
+     * download. The `.part` file is intentionally kept: it is a valid prefix
+     * and the next tap continues with a Range request instead of re-fetching
+     * the whole multi-gigabyte file. (The old version deleted every `.part`
+     * here, which turned a 90%-complete Z-Image download back into 0%.)
      */
     private fun discardPartialFiles(modelType: String, modelId: String) {
         if (modelType != TYPE_MULTI_FILE) return
         val modelDir = File(getModelsDir(), modelId)
-        modelDir.listFiles { file -> file.isFile && file.name.endsWith(".part") }
-            ?.forEach { part ->
-                if (part.delete()) Log.i(TAG, "Removed partial file ${part.name}")
+        modelDir.listFiles { file ->
+            file.isFile && file.name.contains(".part.seg")
+        }?.forEach { segment ->
+            if (segment.delete()) Log.i(TAG, "Removed segment scratch ${segment.name}")
+        }
+    }
+
+    /** Cheap structural check that a finished package file is not an error page. */
+    private fun validateModelFile(file: File, localName: String): Boolean {
+        if (!file.isFile || file.length() < 2L) return false
+        val lower = localName.lowercase()
+        return when {
+            lower.endsWith(".safetensors") -> looksLikeSafetensors(file)
+            lower.endsWith(".gguf") -> {
+                val head = ByteArray(4)
+                file.inputStream().use { it.read(head) } == 4 &&
+                    head[0] == 'G'.code.toByte() && head[1] == 'G'.code.toByte() &&
+                    head[2] == 'U'.code.toByte() && head[3] == 'F'.code.toByte()
             }
+            lower.endsWith(".json") -> {
+                val head = ByteArray(256)
+                val n = file.inputStream().use { it.read(head) }.coerceAtLeast(0)
+                val text = String(head, 0, n).trimStart()
+                text.startsWith("{") || text.startsWith("[")
+            }
+            else -> true
+        }
+    }
+
+    private fun looksLikeSafetensors(file: File): Boolean {
+        if (!file.isFile || file.length() < 10L) return false
+        return runCatching {
+            val head = ByteArray(8)
+            file.inputStream().use { input ->
+                if (input.read(head) != 8) return false
+            }
+            var headerLen = 0L
+            for (i in 7 downTo 0) {
+                headerLen = (headerLen shl 8) or (head[i].toLong() and 0xFF)
+            }
+            if (headerLen <= 0L || headerLen > 100L * 1024 * 1024) return false
+            if (file.length() < 8L + headerLen) return false
+            val probe = ByteArray(minOf(headerLen, 256L).toInt())
+            file.inputStream().use { input ->
+                input.skip(8)
+                if (input.read(probe) <= 0) return false
+            }
+            String(probe).trimStart().startsWith("{")
+        }.getOrDefault(false)
+    }
+
+    /** A `.part` is only resumable when its beginning still looks like the model. */
+    private fun isResumablePrefix(file: File, localName: String): Boolean {
+        if (!file.isFile || file.length() < 9L) return false
+        val lower = localName.lowercase()
+        return when {
+            lower.endsWith(".safetensors") -> looksLikeSafetensors(file)
+            lower.endsWith(".gguf") -> {
+                val head = ByteArray(4)
+                file.inputStream().use { it.read(head) } == 4 &&
+                    head[0] == 'G'.code.toByte() && head[1] == 'G'.code.toByte() &&
+                    head[2] == 'U'.code.toByte() && head[3] == 'F'.code.toByte()
+            }
+            lower.endsWith(".json") -> {
+                val head = ByteArray(64)
+                val n = file.inputStream().use { it.read(head) }
+                if (n <= 0) false else {
+                    val text = String(head, 0, n).trimStart()
+                    text.startsWith("{") || text.startsWith("[")
+                }
+            }
+            else -> true
+        }
     }
 
     /** Published size of a remote file, or -1 when the server does not say.
      *  et.256: HEAD-only probing reported "总大小未知" on CDNs that reject HEAD
      *  but answer Range requests. Reuse the same HEAD -> 1-byte Range fallback
      *  as single-file downloads so package progress can show a real percentage. */
-    private fun remoteSize(url: String): Long {
-        for (candidate in pickFastest(url)) {
+    private suspend fun remoteSize(url: String, preferred: String): Long {
+        for (candidate in pickFastest(url, preferred)) {
             val (code, length) = headCodeAndLength(candidate)
             if (code in 200..399 && length > 1L) return length
         }
@@ -577,7 +726,14 @@ class ModelDownloadService : Service() {
             val reportedTotal = if (packageTotal > 0) packageTotal else total
             val reportedDone = packageOffset + d
             val progress = if (reportedTotal > 0) reportedDone.toFloat() / reportedTotal else 0f
-            _downloadState.value = DownloadState.Downloading(modelId, progress, reportedDone, reportedTotal)
+            _downloadState.value = DownloadState.Downloading(
+                modelId,
+                progress,
+                reportedDone,
+                reportedTotal,
+                speedSince(d),
+                activeHost,
+            )
             runCatching { updateNotification(modelName, progress) }
         }
         val okAll = try {
@@ -608,6 +764,9 @@ class ModelDownloadService : Service() {
                     }
                 }
             }.awaitAll().all { it }
+        } catch (e: CancellationException) {
+            segFiles.forEach { runCatching { it.delete() } }
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "segmented download failed: ${e.message}")
             false
@@ -632,10 +791,14 @@ class ModelDownloadService : Service() {
         modelName: String,
         packageOffset: Long = 0L,
         packageTotal: Long = 0L,
+        preferred: String = "modelscope",
     ) = withContext(Dispatchers.IO) {
         var lastError: Exception? = null
-        // Try the chosen source, then the Hugging Face/mirror counterpart.
-        for (candidate in pickFastest(url)) {
+        val localName = destFile.name.removeSuffix(".part")
+        // Try the chosen source, then every verified fallback.
+        for (candidate in pickFastest(url, preferred)) {
+            activeHost = runCatching { URI(candidate).host.orEmpty() }.getOrDefault("")
+            resetSpeedWindow()
             // (a) pin authoritative total via HEAD on this mirror first.
             var (headCode, total) = headCodeAndLength(candidate)
             // 2026-11：HEAD 失败（-1）不代表文件不可下载——很多 CDN 拒绝 HEAD 或
@@ -660,6 +823,20 @@ class ModelDownloadService : Service() {
 
             // (b) a stale/over-long scratch restarts from 0 instead of appending.
             var have = if (destFile.exists()) destFile.length().coerceAtLeast(0L) else 0L
+            if (have > 0L && !isResumablePrefix(destFile, localName)) {
+                Log.w(TAG, "$candidate scratch ${destFile.name} is not a valid prefix, restart")
+                destFile.delete()
+                have = 0L
+            }
+            // A previous run may have downloaded the complete body but been
+            // killed before the atomic rename. Do not fetch it again.
+            if (have > 0L && total > 0L && have == total) {
+                _downloadState.value = DownloadState.Downloading(
+                    modelId, 1f, packageOffset + total,
+                    if (packageTotal > 0) packageTotal else total,
+                )
+                return@withContext
+            }
 
             // et.196：全新下载 + 大文件 -> 先试 4 连接分段；失败就继续走原来的单连接续传。
             if (have == 0L && total >= 24L * 1024 * 1024) {
@@ -754,6 +931,8 @@ class ModelDownloadService : Service() {
                                                 progress,
                                                 reportedDone,
                                                 reportedTotal,
+                                                speedSince(downloadedBytes),
+                                                activeHost,
                                             )
 
                                             updateNotification(modelName, progress)
@@ -774,6 +953,8 @@ class ModelDownloadService : Service() {
                         }
                     }
                     if (!rangeRejected) ok = true
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     lastError = e
                     Log.w(TAG, "download from $candidate failed (${e.message}); budget=$restartBudget")
