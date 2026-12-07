@@ -28,12 +28,27 @@ object Storage {
     fun publicRoot(): File =
         File(Environment.getExternalStorageDirectory(), DIR_NAME)
 
+    /**
+     * et.269: some OEMs report canWrite()=true for the public folder even
+     * though a scoped-storage write still throws (Huawei/ColorOS are common).
+     * Probe a real temp file before promising the user that this root works.
+     */
+    private fun usable(dir: File): Boolean = runCatching {
+        if (!dir.exists() && !dir.mkdirs()) return false
+        val probe = File.createTempFile(".et_probe_", null, dir)
+        try {
+            probe.writeBytes(byteArrayOf(0x45))
+            probe.length() == 1L
+        } finally {
+            probe.delete()
+        }
+    }.getOrDefault(false)
+
     /** Whether the public root is currently writable by this app. */
-    fun isPublicWritable(): Boolean =
-        runCatching {
-            val root = publicRoot()
-            (root.exists() || root.mkdirs()) && root.canWrite()
-        }.getOrDefault(false)
+    fun isPublicWritable(): Boolean = usable(publicRoot())
+
+    /** Whether models/logs can actually be written somewhere right now. */
+    fun ensureWritable(context: Context): Boolean = runCatching { usable(root(context)) }.getOrDefault(false)
 
     /**
      * Effective root: public storage when permitted, otherwise an app-private
@@ -46,17 +61,17 @@ object Storage {
             .getString("override_root", null)
         if (!ov.isNullOrBlank()) {
             val f = File(ov)
-            if (runCatching { (f.exists() || f.mkdirs()) && f.canWrite() }.getOrDefault(false)) {
-                return f
-            }
+            if (usable(f)) return f
         }
         migrateLegacyPublicDir()
         val pub = publicRoot()
-        return if (runCatching { (pub.exists() || pub.mkdirs()) && pub.canWrite() }.getOrDefault(false)) {
-            pub
-        } else {
-            File(context.filesDir, DIR_NAME)
-        }
+        if (usable(pub)) return pub
+        // App-specific external storage needs no all-files grant and survives
+        // the public-permission flip that made downloads disappear on some
+        // OEMs. It is still visible over USB/file managers.
+        val ext = File(context.getExternalFilesDir(null) ?: context.filesDir, DIR_NAME)
+        if (usable(ext)) return ext
+        return File(context.filesDir, DIR_NAME).apply { mkdirs() }
     }
 
     /** Move the old LocalDreamET public folder once to the new branded folder. */

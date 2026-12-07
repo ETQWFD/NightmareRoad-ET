@@ -305,93 +305,26 @@ suspend fun saveImage(context: Context, bitmap: Bitmap, onSuccess: () -> Unit, o
     withContext(Dispatchers.IO) {
         try {
             val startTime = System.currentTimeMillis()
-            Log.d(
-                "SaveImage",
-                "Start saving image - size: ${bitmap.width}x${bitmap.height}",
-            )
+            Log.d("SaveImage", "Start saving image - size: ${bitmap.width}x${bitmap.height}")
 
-            // The gallery receives the *final* product image. It must never be
-            // lossy-compressed: the previous rule stored any image larger than
-            // 1024px as JPEG q95, which visibly softened DiT 1024-2048px
-            // results ("image quality too poor"). JPEG is only ever used for
-            // temporary progress previews, not for the saved product. PNG is
-            // lossless; transparent (Qwen) results were already PNG.
+            // Lossless product image. JPEG is only for temporary progress previews.
             val format = Bitmap.CompressFormat.PNG
             val extension = "png"
             val mimeType = "image/png"
             val quality = 100
-
-            Log.d("SaveImage", "Save format: PNG (lossless)")
-
             val filename = nextSaveFilename(extension)
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                // Android 10 MediaStore API
-                val contentValues = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, filename)
-                    put(MediaStore.Images.Media.MIME_TYPE, mimeType)
-                    put(
-                        MediaStore.Images.Media.RELATIVE_PATH,
-                        Environment.DIRECTORY_PICTURES + "/NightmareRoad-ET",
-                    )
+            val saved = writeImageResource(context, filename, mimeType) { out ->
+                if (!bitmap.compress(format, quality, out)) {
+                    throw IOException("Bitmap compression failed")
                 }
-
-                val resolver = context.contentResolver
-                val createUriTime = System.currentTimeMillis()
-                val uri =
-                    resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-                        ?: throw IOException("Failed to create MediaStore entry")
-                Log.d(
-                    "SaveImage",
-                    "Create URI took: ${System.currentTimeMillis() - createUriTime}ms",
-                )
-
-                val compressStartTime = System.currentTimeMillis()
-                resolver.openOutputStream(uri)?.use { outputStream ->
-                    bitmap.compress(format, quality, outputStream)
-                } ?: throw IOException("Failed to open output stream")
-                Log.d(
-                    "SaveImage",
-                    "Compression and writing took: ${System.currentTimeMillis() - compressStartTime}ms",
-                )
-            } else {
-                // Android 9
-                val imagesDir = File(
-                    Environment.getExternalStoragePublicDirectory(
-                        Environment.DIRECTORY_PICTURES,
-                    ),
-                    "NightmareRoad-ET",
-                )
-
-                if (!imagesDir.exists()) {
-                    imagesDir.mkdirs()
-                }
-
-                val file = File(imagesDir, filename)
-                val compressStartTime = System.currentTimeMillis()
-                FileOutputStream(file).use { out ->
-                    bitmap.compress(format, quality, out)
-                }
-                Log.d(
-                    "SaveImage",
-                    "Compression and writing took: ${System.currentTimeMillis() - compressStartTime}ms",
-                )
-
-                MediaScannerConnection.scanFile(
-                    context,
-                    arrayOf(file.toString()),
-                    arrayOf(mimeType),
-                    null,
-                )
             }
+            if (!saved) throw IOException("No writable image destination")
 
-            val totalTime = System.currentTimeMillis() - startTime
-            Log.d("SaveImage", "Save complete - total time: ${totalTime}ms")
-
-            withContext(Dispatchers.Main) {
-                onSuccess()
-            }
+            Log.d("SaveImage", "Save complete - total time: ${System.currentTimeMillis() - startTime}ms")
+            withContext(Dispatchers.Main) { onSuccess() }
         } catch (e: Exception) {
+            Log.w("SaveImage", "save failed", e)
             withContext(Dispatchers.Main) {
                 onError(
                     context.getString(
@@ -403,6 +336,85 @@ suspend fun saveImage(context: Context, bitmap: Bitmap, onSuccess: () -> Unit, o
         }
     }
 }
+
+/**
+ * Writes an image through MediaStore (Android 10+) with an IS_PENDING row,
+ * then falls back to a real writable directory when an OEM rejects the insert,
+ * the stream, or the finalize step. "Permission granted" on Huawei/ColorOS is
+ * not proof that MediaStore is actually writable.
+ */
+private fun writeImageResource(
+    context: Context,
+    filename: String,
+    mimeType: String,
+    write: (java.io.OutputStream) -> Unit,
+): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val ok = runCatching {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+                put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    Environment.DIRECTORY_PICTURES + "/NightmareRoad-ET",
+                )
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("Failed to create MediaStore entry")
+            try {
+                resolver.openOutputStream(uri)?.use(write)
+                    ?: throw IOException("Failed to open MediaStore output stream")
+                val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                resolver.update(uri, done, null, null)
+                true
+            } catch (t: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw t
+            }
+        }.getOrElse {
+            Log.w("SaveImage", "MediaStore write failed, using app fallback", it)
+            false
+        }
+        if (ok) return true
+    }
+    return writeImageFile(context, filename, mimeType, write)
+}
+
+private fun writeImageFile(
+    context: Context,
+    filename: String,
+    mimeType: String,
+    write: (java.io.OutputStream) -> Unit,
+): Boolean = runCatching {
+    val dir = imageFallbackDir(context)
+    if (!dir.exists() && !dir.mkdirs()) throw IOException("Cannot create ${dir.absolutePath}")
+    val file = File(dir, filename)
+    FileOutputStream(file).use(write)
+    if (file.length() <= 0L) throw IOException("Empty image file")
+    MediaScannerConnection.scanFile(context, arrayOf(file.toString()), arrayOf(mimeType), null)
+    Log.d("SaveImage", "Saved fallback image: ${file.absolutePath}")
+    true
+}.getOrElse {
+    Log.w("SaveImage", "fallback image write failed", it)
+    false
+}
+
+private fun imageFallbackDir(context: Context): File {
+    val public = File(
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+        "NightmareRoad-ET",
+    )
+    if (Storage.isPublicWritable()) return public
+    val ext = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES)
+    return File(ext ?: context.filesDir, "NightmareRoad-ET")
+}
+
+/** Used by the gallery purchase/download flow, with the same OEM-safe fallback. */
+fun saveBytesToGallery(context: Context, filename: String, png: ByteArray): Boolean =
+    writeImageResource(context, filename, "image/png") { it.write(png) }
+
 
 /**
  * Copies a pre-encoded image file (PNG/JPEG) into the Pictures/NightmareRoad-ET gallery
@@ -420,47 +432,13 @@ suspend fun saveImageFromFile(context: Context, sourceFile: File, onSuccess: () 
                 else -> "image/*"
             }
             val filename = nextSaveFilename(extension)
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val contentValues = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, filename)
-                    put(MediaStore.Images.Media.MIME_TYPE, mimeType)
-                    put(
-                        MediaStore.Images.Media.RELATIVE_PATH,
-                        Environment.DIRECTORY_PICTURES + "/NightmareRoad-ET",
-                    )
-                }
-                val resolver = context.contentResolver
-                val uri = resolver.insert(
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    contentValues,
-                ) ?: throw IOException("Failed to create MediaStore entry")
-
-                resolver.openOutputStream(uri)?.use { out ->
-                    sourceFile.inputStream().use { input -> input.copyTo(out) }
-                } ?: throw IOException("Failed to open output stream")
-            } else {
-                val imagesDir = File(
-                    Environment.getExternalStoragePublicDirectory(
-                        Environment.DIRECTORY_PICTURES,
-                    ),
-                    "NightmareRoad-ET",
-                )
-                if (!imagesDir.exists()) imagesDir.mkdirs()
-                val outFile = File(imagesDir, filename)
-                sourceFile.inputStream().use { input ->
-                    FileOutputStream(outFile).use { out -> input.copyTo(out) }
-                }
-                MediaScannerConnection.scanFile(
-                    context,
-                    arrayOf(outFile.toString()),
-                    arrayOf(mimeType),
-                    null,
-                )
+            val saved = writeImageResource(context, filename, mimeType) { out ->
+                sourceFile.inputStream().use { input -> input.copyTo(out) }
             }
-
+            if (!saved) throw IOException("No writable image destination")
             withContext(Dispatchers.Main) { onSuccess() }
         } catch (e: Exception) {
+            Log.w("SaveImage", "saveImageFromFile failed", e)
             withContext(Dispatchers.Main) {
                 onError(
                     context.getString(

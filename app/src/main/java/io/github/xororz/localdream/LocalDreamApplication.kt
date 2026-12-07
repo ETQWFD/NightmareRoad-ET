@@ -24,6 +24,11 @@ class LocalDreamApplication : Application(), coil.ImageLoaderFactory {
      */
     override fun newImageLoader(): coil.ImageLoader =
         coil.ImageLoader.Builder(this)
+            .components {
+                // et.269: race gallery mirrors instead of trying them in
+                // series; Coil still handles memory/disk cache for each tile.
+                add(io.github.xororz.localdream.ui.components.MirrorFetcherFactory())
+            }
             .memoryCache {
                 coil.memory.MemoryCache.Builder(this)
                     .maxSizePercent(0.30)
@@ -37,10 +42,19 @@ class LocalDreamApplication : Application(), coil.ImageLoaderFactory {
             }
             .okHttpClient {
                 okhttp3.OkHttpClient.Builder()
-                    .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-                    .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
-                    .callTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+                    // A gallery tile is 16–100 KB; 3 s connect is enough to
+                    // fail over from a dead mirror quickly. Large previews
+                    // still get 25 s total.
+                    .connectTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+                    .callTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
                     .retryOnConnectionFailure(true)
+                    .dispatcher(
+                        okhttp3.Dispatcher().apply {
+                            maxRequests = 12
+                            maxRequestsPerHost = 4
+                        },
+                    )
                     .connectionSpecs(
                         listOf(okhttp3.ConnectionSpec.MODERN_TLS, okhttp3.ConnectionSpec.CLEARTEXT),
                     )
@@ -65,6 +79,7 @@ class LocalDreamApplication : Application(), coil.ImageLoaderFactory {
 
     override fun onCreate() {
         runCatching { io.github.xororz.localdream.service.FollowNotifyWorker.schedule(this) }
+        io.github.xororz.localdream.service.GalleryClient.init(this)
         super.onCreate()
         // 图标切换：升级后校正桌面入口，避免出现两个图标或一个都没有。
         runCatching { io.github.xororz.localdream.utils.LauncherIconManager.ensureApplied(this) }

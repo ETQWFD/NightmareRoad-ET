@@ -37,13 +37,11 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
-internal fun checkStoragePermission(context: Context): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-    true // Android 10
-} else {
-    ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.WRITE_EXTERNAL_STORAGE,
-    ) == PackageManager.PERMISSION_GRANTED
+internal fun checkStoragePermission(context: Context): Boolean {
+    // Real writability check, not just "permission granted": Storage.root()
+    // probes a real temp file and falls back to app-specific storage on OEMs
+    // that report a grant but reject the write.
+    return io.github.xororz.localdream.utils.Storage.ensureWritable(context)
 }
 
 private val tokenizeClient: OkHttpClient by lazy {

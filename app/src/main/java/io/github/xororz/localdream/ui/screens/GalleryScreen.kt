@@ -51,6 +51,7 @@ import io.github.xororz.localdream.navigation.popBackStackIfResumed
 import io.github.xororz.localdream.service.GalleryClient
 import io.github.xororz.localdream.ui.components.FallbackImage
 import io.github.xororz.localdream.utils.Storage
+import io.github.xororz.localdream.utils.saveBytesToGallery
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -178,7 +179,9 @@ fun GalleryScreen(navController: NavController) {
 
     fun reload(force: Boolean) {
         scope.launch {
-            loading = true
+            // Keep the cached grid visible while the refresh runs; a spinner
+            // over already-downloaded rows is what made the page feel slow.
+            loading = items.isEmpty()
             if (force) GalleryClient.invalidate()
             items = GalleryClient.list(force).map {
                 it.copy(favoriteCount = maxOf(it.favoriteCount, FavoriteStore.count(ctx, it.name)))
@@ -191,14 +194,15 @@ fun GalleryScreen(navController: NavController) {
     LaunchedEffect(items) {
         if (items.isEmpty()) return@LaunchedEffect
         val loader = coil.Coil.imageLoader(ctx)
-        items.take(12).forEach { g ->
-            val u = g.thumbUrls.firstOrNull() ?: return@forEach
+        items.take(9).forEach { g ->
+            val u = g.gridThumbUrls.firstOrNull() ?: return@forEach
             loader.enqueue(
                 coil.request.ImageRequest.Builder(ctx)
                     .data(u)
-                    .size(720, 720)
+                    .size(480, 480)
                     .bitmapConfig(android.graphics.Bitmap.Config.ARGB_8888)
                     .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+                    .networkCachePolicy(coil.request.CachePolicy.ENABLED)
                     .build(),
             )
         }
@@ -230,6 +234,14 @@ fun GalleryScreen(navController: NavController) {
 
     LaunchedEffect(Unit) {
         io.github.xororz.localdream.service.SharedRepos.ensure(ctx)
+        // Paint the last successful gallery immediately; refresh silently.
+        val disk = GalleryClient.cached(ctx)
+        if (disk.isNotEmpty()) {
+            items = disk.map {
+                it.copy(favoriteCount = maxOf(it.favoriteCount, FavoriteStore.count(ctx, it.name)))
+            }
+            loading = false
+        }
         reload(false)
         // Credit any new picture sales to this device's quota (85% share).
         val earned = io.github.xororz.localdream.service.GalleryEarnings.sync(ctx)
@@ -537,11 +549,11 @@ fun GalleryScreen(navController: NavController) {
                             FallbackImage(
                                 // et.264：网格用几十 KB 的缩略图，原图只在点开预览时下载。
                                 // 之前每格都拉 1–2MB 的 PNG，一屏九宫格就是十几 MB，弱网直接转圈。
-                                urls = remember(g.name) { g.thumbUrls + g.urls },
+                                urls = remember(g.name) { g.gridThumbUrls },
                                 contentDescription = g.name,
                                 modifier = Modifier.aspectRatio(1f).fillMaxWidth(),
                                 contentScale = ContentScale.Crop,
-                                decodeSize = 720,
+                                decodeSize = 480,
                                 rgb565 = false,
                             )
                             Text(g.author, style = MaterialTheme.typography.labelSmall, maxLines = 1)
@@ -926,7 +938,7 @@ fun GalleryScreen(navController: NavController) {
                                 Text(medal, modifier = Modifier.width(34.dp))
                                 if (match != null) {
                                     FallbackImage(
-                                        urls = remember(match.name) { match.thumbUrls + match.urls },
+                                        urls = remember(match.name) { match.gridThumbUrls },
                                         contentDescription = rank.title,
                                         modifier = Modifier.size(40.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)),
                                         contentScale = ContentScale.Crop,
@@ -1002,7 +1014,7 @@ fun GalleryScreen(navController: NavController) {
                         ) {
                             if (match != null) {
                                 FallbackImage(
-                                    urls = remember(match.name) { match.thumbUrls + match.urls },
+                                    urls = remember(match.name) { match.gridThumbUrls },
                                     contentDescription = name,
                                     modifier = Modifier.size(44.dp),
                                     contentScale = ContentScale.Crop,
@@ -1643,7 +1655,7 @@ private suspend fun purchaseItem(ctx: Context, item: GalleryClient.GalleryItem):
             // 几十 MB，细节一点没多，放大看反而更糊。按原分辨率无损保存，画质最好也最快。
             val out = ByteArrayOutputStream()
             wm.compress(Bitmap.CompressFormat.PNG, 100, out)
-            saveToGallery(ctx, "NightmareRoad-ET_${item.name.replace('/', '_')}", out.toByteArray())
+            saveBytesToGallery(ctx, "NightmareRoad-ET_${item.name.replace('/', '_')}", out.toByteArray())
             qm.consume(ctx, item.price.toLong())
             runCatching { GalleryClient.bumpDownload(item.author) }
             runCatching { GalleryClient.bumpImageDownload(item) }
@@ -1668,17 +1680,4 @@ private suspend fun purchaseItem(ctx: Context, item: GalleryClient.GalleryItem):
             "已保存到相册并扣除 ${item.price} 额度"
         }.getOrElse { "购买失败：${it.message}" }
     }
-}
-
-private fun saveToGallery(ctx: Context, name: String, png: ByteArray): Boolean {
-    val values = android.content.ContentValues().apply {
-        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
-        put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
-        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/NightmareRoad-ET")
-    }
-    val uri = ctx.contentResolver.insert(
-        android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
-    ) ?: return false
-    ctx.contentResolver.openOutputStream(uri)?.use { it.write(png) }
-    return true
 }
