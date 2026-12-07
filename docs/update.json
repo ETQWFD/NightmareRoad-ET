@@ -1,12 +1,12 @@
 {
-  "versionCode": 343,
-  "versionName": "4.0.2-et.268",
-  "title": "Nightmare Road-ET et.268（343）：新增模型多源下载/测速/断点续传 + 邮箱登录独立",
-  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v343-et.268/NightmareRoad-ET.apk",
-  "size": 165800484,
-  "sha256": "5b923a20b3202d4b5fb02d6c017495e17c236f48f9c41d4d64d04908a98b0488",
-  "releaseNotes": "最新版本 et.268（343）\n\n本次更新：\n1) 新增模型下载链路重做：Z-Image Turbo、FLUX.2 Klein 4B、Qwen Image 2.1（含 Q3/UC 变体）不再只走 hf-mirror。每个文件同时生成 ModelScope 仓库 API、ModelScope 直链、hf-mirror、Hugging Face 四个候选源，下载前用真实 64KB Range 读取测速，按“能否连通 + 实际吞吐”排序，不再只测 HEAD 延迟。\n2) 修正 ModelScope 接口：旧版把 modelscope.cn 当作 HF 根路径拼接，必然 404。新版改用 /api/v1/models/<owner>/<repo>/repo?Revision=master&FilePath=... 与 /models/<owner>/<repo>/resolve/master/...，与魔搭实际接口一致。\n3) 修正下载慢、断点重置：大文件 4 连接分段；.part 断点保留，失败不再清空已下载的几 GB；下载完按 safetensors 头、GGUF 魔数、JSON 结构校验，HTML 错误页/截断文件不会显示“已下载”。\n4) 被芯片/内存门槛拦住的模型（含 32 位机）现在可以“仍然下载/只保存”，不再只能点“知道了”；弹窗明确说明本机不能运行、需要换支持该模型的 64 位设备。Z-Image 需要 arm64 + 约 14GB RAM，32 位手机只能下载留档。\n5) 邮箱登录独立：设置首项、右上角菜单、相册发布都进入同一个“邮箱登录 / 注册”弹窗；邮箱注册、登录、头像、昵称、退出集中管理。GitHub/Gitee 私人令牌与一键授权留在单独的“云备份登录”，令牌输入框加滚动与键盘避让，不再被邮箱表单挤住。\n6) 版本 4.0.2-et.268 / versionCode 343；覆盖安装，模型、账号、收藏不受影响。\n\n构建校验：debug 编译与单元测试通过；release 打包后核对 versionCode/versionName、签名、ABI 与关键文案。",
-  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v343-et.268/NightmareRoad-ET.apk",
+  "versionCode": 344,
+  "versionName": "4.0.2-et.269",
+  "title": "Nightmare Road-ET et.269（344）：社区加载提速 + 授权后保存修复 + 官网预览图撤换",
+  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v344-et.269/NightmareRoad-ET.apk",
+  "size": 165823888,
+  "sha256": "06ae339778afaa082b1d9bd8aa838747a0bd12e918ced0ac73ffdc5e3b0a558c",
+  "releaseNotes": "最新版本 et.269（344）\n\n本次更新：\n1) 图片社区加载提速：进入社区先显示上次成功加载的本地列表，不再白屏等网络；网格优先 256px 小缩略图（约 16KB），768px 图只作兜底；镜像改为先发最快节点、250ms 无响应才错峰切下一路，并记录本次会话实测最快的节点，后续图片优先走它；首屏预取 9 张，索引与统计等待预算缩短。\n2) 修复“已授权但保存/生成不可用”：保存图片走完整的 MediaStore IS_PENDING 流程，插入、写入、收尾任一步失败都会自动回退到应用可写目录，不再只弹“请检查存储权限”；存储判断改为真实写入探测，不再只信系统显示的“已授权”。取消每次启动强制跳“所有文件访问”设置页，避免部分华为/ColorOS 机型授权后仍被判定不可用。\n3) 邮箱登录保持独立入口：邮箱注册/登录/头像/昵称/退出集中在“邮箱登录 / 注册”；GitHub/Gitee 私人令牌与一键授权放在单独的“云备份登录”，令牌输入框有键盘避让和滚动，不会再被邮箱表单挤住。\n4) 官网桌面预览图已更换为安全的模型页截图，旧的含社区缩略图预览已从当前站点撤下；手机版官网、更新清单同步到 344。\n5) 版本 4.0.2-et.269 / versionCode 344；覆盖安装，模型、账号、收藏不受影响。\n\n说明：Z-Image / FLUX.2 / Qwen Image 仍需要 arm64 + 骁龙 8 Elite 级 Hexagon NPU 与大内存；32 位或非骁龙设备可以下载留档，但不能本机运行，这是硬件限制，不是存储授权问题。\n\n构建校验：debug 编译、单元测试、release 打包、签名、ABI、versionCode/versionName 均已核对。",
+  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v344-et.269/NightmareRoad-ET.apk",
   "force": false,
   "mustUpdate": false
 }

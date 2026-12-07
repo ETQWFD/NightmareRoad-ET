@@ -113,26 +113,12 @@ class MainActivity : ComponentActivity() {
     private fun checkStoragePermission() {
         // Android 11 (API 30) and above: All files access for the shared folder.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (!Environment.isExternalStorageManager()) {
-                Toast.makeText(
-                    this,
-                    getString(R.string.permission_storage_required),
-                    Toast.LENGTH_LONG,
-                ).show()
-                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                    data = Uri.parse("package:$packageName")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                runCatching {
-                    allFilesAccessLauncher.launch(intent)
-                }.getOrElse {
-                    // Some devices lack the per-app screen: open the generic list.
-                    allFilesAccessLauncher.launch(
-                        Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
-                }
-            } else {
+            // et.269: never force the All-files-access settings screen at every
+            // launch. Some OEMs return from that screen without the grant, which
+            // made the app look "authorized but unusable". The app now probes the
+            // public folder for a real write and otherwise uses its own external
+            // files dir; users can still pick a custom folder in settings.
+            if (Environment.isExternalStorageManager()) {
                 io.github.xororz.localdream.utils.Storage.publicRoot().mkdirs()
             }
             return

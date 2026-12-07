@@ -47,31 +47,37 @@ fun FallbackImage(
     /** 缩略图用 RGB_565，内存/解码时间再降一半，肉眼基本无差。 */
     rgb565: Boolean = false,
 ) {
-    var index by remember(urls) { mutableIntStateOf(0) }
-    androidx.compose.runtime.LaunchedEffect(urls) { index = 0 }
+    var attempt by remember(urls) { mutableIntStateOf(0) }
+    var imgReady by remember(urls.firstOrNull(), attempt) { mutableStateOf(false) }
+    var failed by remember(urls) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(urls) {
+        attempt = 0
+        imgReady = false
+        failed = false
+    }
     var scale by remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
     var offset by remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
     Box(modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-        // 2026-11：按显示尺寸解码（360px 见方），而不是把 1024/2048 原图整张
-        // 解进内存。原图一解码就是几十 MB，三列网格滑两屏就把 Coil 的内存缓存
-        // 挤爆，于是“滑回去又重新加载”。尺寸固定后内存缓存命中率稳定，滑动不再重载。
         val ctx = LocalContext.current
-        val req = remember(index, urls.firstOrNull(), decodeSize, rgb565) {
+        // et.269: race the first six mirrors in parallel instead of trying
+        // them one after another. Each tile gets a 16 KB 256px thumbnail
+        // first, so six parallel probes cost less than one old 768px image.
+        val batch = remember(urls, attempt) {
+            urls.drop(attempt * MAX_RACE_PER_ATTEMPT).take(MAX_RACE_PER_ATTEMPT)
+        }
+        val req = remember(batch, decodeSize, rgb565) {
             ImageRequest.Builder(ctx)
-                .data(urls.getOrNull(index))
+                .data(MirrorRequest(batch))
                 .size(Size(decodeSize, decodeSize))
                 .bitmapConfig(if (rgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888)
-                // 镜像站不一定带 Cache-Control，强制落盘，滑回来直接命中，不再重复下载。
                 .diskCachePolicy(CachePolicy.ENABLED)
                 .networkCachePolicy(CachePolicy.ENABLED)
-                .crossfade(true)  // 载入时 200ms 淡入，替代硬切，滑动观感更顺
+                .crossfade(true)
                 .build()
         }
-        // 2026-11：图片解码完成前透明，成功后 240ms 淡入，滑动时不再“啪”地跳出整块图。
-        var imgReady by remember(urls.firstOrNull(), index) { mutableStateOf(false) }
         val imgAlpha by animateFloatAsState(
             targetValue = if (imgReady) 1f else 0f,
-            animationSpec = tween(240),
+            animationSpec = tween(200),
             label = "fallbackImageAlpha",
         )
         AsyncImage(
@@ -96,13 +102,15 @@ fun FallbackImage(
                     )
             ),
             onError = {
-                when {
-                    index < urls.lastIndex -> index++
-                    // All mirrors failed: keep the neutral placeholder instead of
-                    // retrying forever (Coil would re-trigger onError each time).
-                    else -> index = urls.lastIndex.coerceAtLeast(0)
+                if (!failed && (attempt + 1) * MAX_RACE_PER_ATTEMPT < urls.size) {
+                    attempt++
+                    imgReady = false
+                } else {
+                    failed = true
                 }
             },
         )
     }
 }
+
+private const val MAX_RACE_PER_ATTEMPT = 6

@@ -1,5 +1,6 @@
 package io.github.xororz.localdream.service
 
+import android.content.Context
 import io.github.xororz.localdream.BuildConfig
 import io.github.xororz.localdream.net.MirrorPurge
 import io.github.xororz.localdream.net.ProgressBody
@@ -10,6 +11,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Base64
@@ -87,7 +89,97 @@ object GalleryClient {
     private val pendingRemoves = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     /** 用户刚点过收藏后服务端返回的真实人数；镜像/raw 缓存未刷新时先用它覆盖。 */
     private val favoriteCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /** Application context for the on-disk list cache; set once in Application. */
+    @Volatile
+    private var appContext: Context? = null
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
+    }
+
     fun invalidate() { cached = null; cachedAt = 0L }
+
+    private fun cacheFile(context: Context): File =
+        File(context.filesDir, "gallery_list_cache.json")
+
+    /**
+     * et.269: show the last successful list from disk immediately, before any
+     * network request. Previously a cold start waited for index.json + stats
+     * (up to 17 s on a bad mobile link) and only then painted the first tile.
+     */
+    suspend fun cached(context: Context): List<GalleryClient.GalleryItem> =
+        withContext(Dispatchers.IO) {
+            cached?.let { return@withContext it }
+            val f = cacheFile(context)
+            if (!f.isFile) return@withContext emptyList()
+            val list = runCatching {
+                decodeItems(JSONArray(f.readText(Charsets.UTF_8)))
+            }.getOrNull().orEmpty()
+            if (list.isNotEmpty()) {
+                cached = list
+                cachedAt = f.lastModified()
+            }
+            list
+        }
+
+    private fun saveDiskCache(items: List<GalleryItem>) {
+        val context = appContext ?: return
+        runCatching {
+            val arr = JSONArray()
+            items.forEach { arr.put(encodeItem(it)) }
+            val f = cacheFile(context)
+            val tmp = File(f.parentFile, f.name + ".tmp")
+            tmp.writeText(arr.toString(), Charsets.UTF_8)
+            if (!tmp.renameTo(f)) {
+                f.writeText(arr.toString(), Charsets.UTF_8)
+                tmp.delete()
+            }
+        }
+    }
+
+    private fun encodeItem(g: GalleryItem): JSONObject = JSONObject().apply {
+        put("name", g.name)
+        put("url", g.url)
+        put("author", g.author)
+        put("title", g.title)
+        put("price", g.price)
+        put("ts", g.ts)
+        put("urls", JSONArray(g.urls))
+        put("thumbUrls", JSONArray(g.thumbUrls))
+        put("favoriteCount", g.favoriteCount)
+        put("downloadCount", g.downloadCount)
+        put("monthDownloadCount", g.monthDownloadCount)
+    }
+
+    private fun decodeItems(arr: JSONArray): List<GalleryItem> = buildList {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val name = o.optString("name", "")
+            if (name.isBlank()) continue
+            val url = o.optString("url", "")
+            add(
+                GalleryItem(
+                    name = name,
+                    url = url,
+                    author = o.optString("author", "?"),
+                    title = o.optString("title", ""),
+                    price = o.optInt("price", 0),
+                    ts = o.optLong("ts", 0L),
+                    urls = stringList(o.optJSONArray("urls")).ifEmpty { listOf(url) },
+                    thumbUrls = stringList(o.optJSONArray("thumbUrls")),
+                    favoriteCount = o.optInt("favoriteCount", 0),
+                    downloadCount = o.optInt("downloadCount", 0),
+                    monthDownloadCount = o.optInt("monthDownloadCount", 0),
+                ),
+            )
+        }
+    }
+
+    private fun stringList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optString(it, "").takeIf(String::isNotBlank) }
+    }
     private const val API = "https://api.github.com/repos/ETQWFD/NightmareRoad-ET-Gallery/contents"
     // et.264：国内 jsDelivr 基本不可用（社区网页版就是因此全挂），
     // 把 gh-proxy / ghfast 提到最前，jsDelivr、raw 依次兜底；
@@ -144,7 +236,18 @@ object GalleryClient {
         val downloadCount: Int = 0,
         /** Paid downloads in the current calendar month. */
         val monthDownloadCount: Int = 0,
-    )
+    ) {
+        /**
+         * Grid-sized previews: 256px thumb first (about 16 KB), 768px thumb2
+         * second, original PNG last. The old order put thumb2 first, so every
+         * tile fetched ~100 KB before it could paint; on a weak mobile network
+         * a 3x3 screen waited several seconds for no visible gain at 120dp.
+         */
+        val gridThumbUrls: List<String>
+            get() = thumbUrls.filter { "/thumb/" in it } +
+                thumbUrls.filter { "/thumb2/" in it } +
+                urls
+    }
 
     /** One row of the image community monthly board. */
     data class ImageRank(
@@ -339,7 +442,7 @@ object GalleryClient {
     }
 
     /** 多镜像并发取字节，返回第一个 2xx；全部失败返回最后一个错误。 */
-    private fun httpAny(urls: List<String>): Pair<Int, String> {
+    private fun httpAny(urls: List<String>, budgetMs: Long = 6_000L): Pair<Int, String> {
         if (urls.isEmpty()) return -1 to "no mirror"
         if (urls.size == 1) return http(urls[0], "GET")
         val ecs = ExecutorCompletionService<Pair<Int, String>>(mirrorPool)
@@ -347,7 +450,7 @@ object GalleryClient {
         var last: Pair<Int, String> = -1 to "all mirrors failed"
         // 2026-12：弱网下不能让用户等 4 个镜像各自 6s 连接 + 10s 读取（最坏 40s+）。
         // 整组镜像共享 8.5s 预算，先成功的 2xx 立即返回，超时先返回已拿到的结果。
-        val deadline = System.nanoTime() + 8_500_000_000L
+        val deadline = System.nanoTime() + budgetMs * 1_000_000L
         repeat(urls.size) {
             val left = deadline - System.nanoTime()
             if (left <= 0) return last
@@ -468,8 +571,10 @@ object GalleryClient {
                     stat?.optInt("monthDownloads", 0) ?: 0,
                 )
             }.sortedByDescending { it.ts }.also {
-                cached = mergePending(it)
+                val merged = mergePending(it)
+                cached = merged
                 cachedAt = System.currentTimeMillis()
+                saveDiskCache(merged)
             }
         } catch (_: Exception) {
             cached ?: emptyList()
@@ -737,7 +842,9 @@ object GalleryClient {
 
     private fun fetchImageStats(): JSONObject? {
         // et.264：计数文件很小，先走镜像读，读不到再用 Contents API（限流时不再拖慢列表）。
-        val (code, text) = httpAny(META_BASES.map { "$it/stats/index.json" })
+        // Counts are optional; never make the first gallery paint wait 8.5 s
+        // for a stats file. Zeroes are acceptable for one frame.
+        val (code, text) = httpAny(META_BASES.map { "$it/stats/index.json" }, budgetMs = 1_800L)
         if (code in 200..299) {
             val root = runCatching { JSONObject(text) }.getOrNull()
             root?.optJSONObject("images")?.let { return it }
