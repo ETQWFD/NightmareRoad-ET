@@ -171,6 +171,8 @@
 </head>
 <body>
 
+<div class="page-aurora" aria-hidden="true"></div>
+
 <nav>
   <div class="navin">
     <span class="brand">NIGTM</span>
@@ -200,7 +202,9 @@
 </nav>
 
 <header class="hero wrap">
+  <div class="hero-fx" aria-hidden="true"><canvas id="heroCanvas"></canvas></div>
   <div class="hero-copy">
+    <div class="hero-live"><span class="live-dot"></span><span>LOCAL HARNESS</span><b>37 MODELS</b></div>
     <div class="eyebrow" data-i18n="hero.eye">LOCAL OFFLINE SD · ANDROID / PC</div>
     <h1 data-i18n="hero.h1">在手机本地<br>跑 Stable Diffusion<br>不上传一张图</h1>
     <p class="lead" data-i18n="hero.lead">完全离线的 AI 出图 App。文生图、图生图、修图、模型下载与云备份，另有 Windows / Linux 服务端。不联网也能出图。</p>
@@ -228,6 +232,7 @@
     </div>
   </div>
   <div class="hero-art">
+    <span class="hero-scan" aria-hidden="true"></span>
     <img src="assets/shots/s1.webp" alt="Nightmare Road-ET 主界面" loading="eager">
   </div>
 </header>
@@ -601,5 +606,122 @@
 .eem.bot{background:rgba(255,255,255,.10) !important;color:#eef3ff !important}
 .eem.me{background:#2b4a8f !important;color:#fff !important}
 </style>
+
+<script>
+/* et.269: lightweight "harness" hero network. No libraries, no external calls.
+   Nodes drift, links breathe, and small pulses travel along random edges. */
+(function(){
+  var canvas = document.getElementById("heroCanvas");
+  if (!canvas || !canvas.getContext) return;
+  var ctx = canvas.getContext("2d");
+  var host = canvas.parentElement;
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var W = 0, H = 0, nodes = [], links = [], raf = 0, last = 0;
+
+  function build() {
+    var count = Math.max(24, Math.min(56, Math.round(W * H / 14000)));
+    nodes = [];
+    for (var i = 0; i < count; i++) {
+      nodes.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        vx: (Math.random() - .5) * .12,
+        vy: (Math.random() - .5) * .12,
+        r: 1.1 + Math.random() * 1.6,
+        hue: Math.random() < .45 ? 205 : 255
+      });
+    }
+    links = [];
+    var maxD = Math.max(110, Math.min(170, W * .22));
+    for (var a = 0; a < nodes.length; a++) {
+      for (var b = a + 1; b < nodes.length; b++) {
+        var dx = nodes[a].x - nodes[b].x, dy = nodes[a].y - nodes[b].y;
+        var d = Math.sqrt(dx * dx + dy * dy);
+        if (d < maxD) links.push({ a: a, b: b, p: Math.random(), sp: .0007 + Math.random() * .0012 });
+      }
+    }
+  }
+
+  function resize() {
+    var r = host.getBoundingClientRect();
+    W = Math.max(1, Math.round(r.width));
+    H = Math.max(1, Math.round(r.height));
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width = W + "px";
+    canvas.style.height = H + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    build();
+    if (reduce) draw(0);
+  }
+
+  function draw(t) {
+    ctx.clearRect(0, 0, W, H);
+    var maxD = Math.max(110, Math.min(170, W * .22));
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (!reduce && t) {
+        n.x += n.vx; n.y += n.vy;
+        if (n.x < -20 || n.x > W + 20) n.vx *= -1;
+        if (n.y < -20 || n.y > H + 20) n.vy *= -1;
+      }
+      for (var j = i + 1; j < nodes.length; j++) {
+        var m = nodes[j];
+        var dx = n.x - m.x, dy = n.y - m.y;
+        var d = Math.sqrt(dx * dx + dy * dy);
+        if (d < maxD) {
+          var alpha = (1 - d / maxD) * .34;
+          ctx.strokeStyle = "rgba(104,166,255," + alpha.toFixed(3) + ")";
+          ctx.lineWidth = .7;
+          ctx.beginPath(); ctx.moveTo(n.x, n.y); ctx.lineTo(m.x, m.y); ctx.stroke();
+        }
+      }
+    }
+    ctx.globalCompositeOperation = "lighter";
+    for (var k = 0; k < nodes.length; k++) {
+      var p = nodes[k];
+      var glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 7);
+      glow.addColorStop(0, "rgba(" + (p.hue === 205 ? "95,190,255" : "160,135,255") + ",.20)");
+      glow.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 7, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "rgba(208,231,255,.92)";
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    }
+    // travelling pulses on a few edges
+    for (var q = 0; q < links.length; q++) {
+      var l = links[q];
+      if (!reduce) { l.p += l.sp; if (l.p > 1) l.p -= 1; }
+      if (q % 4 !== 0) continue;
+      var a = nodes[l.a], b = nodes[l.b];
+      var x = a.x + (b.x - a.x) * l.p, y = a.y + (b.y - a.y) * l.p;
+      ctx.fillStyle = "rgba(185,226,255,.95)";
+      ctx.beginPath(); ctx.arc(x, y, 1.9, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  function loop(t) {
+    if (last) draw(t - last > 50 ? 50 : t - last);
+    last = t;
+    raf = requestAnimationFrame(loop);
+  }
+
+  resize();
+  if (!reduce) raf = requestAnimationFrame(loop);
+  var resizeTimer = 0;
+  if (window.ResizeObserver) {
+    new ResizeObserver(function(){ clearTimeout(resizeTimer); resizeTimer = setTimeout(resize, 120); }).observe(host);
+  } else {
+    window.addEventListener("resize", function(){ clearTimeout(resizeTimer); resizeTimer = setTimeout(resize, 120); });
+  }
+  document.addEventListener("visibilitychange", function(){
+    if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
+    else if (!reduce && !raf) { last = 0; raf = requestAnimationFrame(loop); }
+  });
+})();
+</script>
+
 </body>
 </html>

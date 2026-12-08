@@ -133,3 +133,111 @@ button.d{
 .card button.del{background:rgba(255,90,90,.12) !important;color:#ffb4b4 !important;border-color:rgba(255,90,90,.45) !important}
 .shots img{background:#0d1428 !important;border-color:rgba(255,255,255,.14) !important}
 .chip,.tag,.badge{background:rgba(255,255,255,.10) !important;color:#eef3ff !important;border-color:rgba(255,255,255,.18) !important}
+
+/* ---- et.269 hero harness animation --------------------------------------
+   A real in-flow hero layer, not a z-index:-2 body pseudo-element.  The old
+   aurora was painted behind an opaque body background, so on phones it looked
+   like a flat navy rectangle.  This layer is above the body background and
+   below the hero copy, with a canvas network + CSS grid + slow light sweep. */
+html,body{overflow-x:hidden}
+.page-aurora{
+  position:fixed; inset:-18%; z-index:0; pointer-events:none;
+  background:
+    radial-gradient(36% 40% at 16% 16%, rgba(70,124,255,.30), transparent 66%),
+    radial-gradient(40% 44% at 86% 10%, rgba(58,182,255,.22), transparent 66%),
+    radial-gradient(46% 50% at 76% 84%, rgba(132,92,255,.28), transparent 64%),
+    radial-gradient(36% 42% at 14% 88%, rgba(30,150,190,.20), transparent 66%);
+  animation:pageAurora 32s ease-in-out infinite alternate;
+  will-change:transform;
+}
+@keyframes pageAurora{
+  0%{transform:translate3d(-2%,-1%,0) scale(1.02)}
+  50%{transform:translate3d(2%,1.5%,0) scale(1.07)}
+  100%{transform:translate3d(-1%,2%,0) scale(1.03)}
+}
+/* Keep page content above the aurora; nav keeps its sticky z-index. */
+body > nav{z-index:100}
+body > header, body > section, body > footer{position:relative;z-index:1}
+
+.hero{position:relative;isolation:isolate}
+.hero-fx{
+  position:absolute; inset:-34px -9%; z-index:0; pointer-events:none;
+  overflow:hidden; border-radius:32px;
+  -webkit-mask-image:radial-gradient(ellipse 72% 76% at 58% 48%, #000 12%, rgba(0,0,0,.82) 48%, transparent 82%);
+  mask-image:radial-gradient(ellipse 72% 76% at 58% 48%, #000 12%, rgba(0,0,0,.82) 48%, transparent 82%);
+}
+#heroCanvas{display:block;width:100%;height:100%;opacity:.88}
+.hero-fx::before{
+  content:""; position:absolute; inset:0; pointer-events:none; opacity:.42;
+  background-image:
+    linear-gradient(rgba(120,170,255,.10) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(120,170,255,.10) 1px, transparent 1px);
+  background-size:46px 46px;
+  -webkit-mask-image:radial-gradient(ellipse 58% 60% at 60% 44%, #000, transparent 78%);
+  mask-image:radial-gradient(ellipse 58% 60% at 60% 44%, #000, transparent 78%);
+  animation:heroGrid 26s linear infinite;
+}
+@keyframes heroGrid{from{background-position:0 0,0 0}to{background-position:46px 46px,46px 46px}}
+.hero-fx::after{
+  content:""; position:absolute; top:-25%; left:-38%; width:22%; height:150%;
+  pointer-events:none; transform:skewX(-16deg);
+  background:linear-gradient(90deg,transparent,rgba(110,190,255,.12) 38%,rgba(170,145,255,.16) 52%,transparent);
+  filter:blur(1px); animation:heroBeam 9s ease-in-out infinite;
+}
+@keyframes heroBeam{0%,12%{left:-38%;opacity:0}24%{opacity:1}68%{opacity:.55}86%,100%{left:116%;opacity:0}}
+.hero-copy,.hero-art{position:relative;z-index:2}
+.hero-copy{transition:background .35s ease}
+
+/* Small live "harness" pill — visible motion without stealing attention. */
+.hero-live{
+  display:inline-flex; align-items:center; gap:9px; margin:0 0 18px;
+  padding:5px 11px 5px 9px; border:1px solid rgba(138,182,255,.30);
+  border-radius:999px; background:rgba(20,34,64,.46);
+  color:#cfe2ff; font-size:10.5px; letter-spacing:1.7px; font-weight:700;
+  line-height:1; text-transform:uppercase; white-space:nowrap;
+}
+.hero-live .live-dot{
+  width:6px; height:6px; border-radius:50%; background:#6ee7ff;
+  box-shadow:0 0 0 0 rgba(110,231,255,.65);
+  animation:heroDot 2.4s ease-out infinite;
+}
+.hero-live b{color:#8ea9d4; font-size:9.5px; letter-spacing:1.2px; font-weight:600}
+@keyframes heroDot{
+  0%{box-shadow:0 0 0 0 rgba(110,231,255,.6)}
+  70%{box-shadow:0 0 0 8px rgba(110,231,255,0)}
+  100%{box-shadow:0 0 0 0 rgba(110,231,255,0)}
+}
+
+/* The right-hand screenshot floats and pulses, with a soft orbit glow. */
+.hero-art{
+  overflow:hidden;
+  animation:heroFloat 7.5s ease-in-out infinite;
+}
+.hero-art::after{
+  content:""; position:absolute; inset:-35% -50%; pointer-events:none;
+  background:linear-gradient(112deg,transparent 38%,rgba(150,202,255,.20) 49%,rgba(184,150,255,.16) 53%,transparent 64%);
+  transform:translateX(-38%) rotate(7deg);
+  animation:heroScan 6.5s ease-in-out infinite;
+}
+.hero-art img{position:relative;z-index:1}
+.hero-scan{
+  position:absolute; z-index:2; left:-25%; top:-45%; width:150%; height:34%;
+  background:linear-gradient(180deg,transparent,rgba(150,205,255,.15),transparent);
+  transform:rotate(-11deg); animation:heroScan 6.5s ease-in-out infinite;
+  pointer-events:none;
+}
+@keyframes heroFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+@keyframes heroScan{0%,100%{transform:translateX(-44%) rotate(7deg);opacity:0}18%{opacity:1}60%{opacity:.75}100%{transform:translateX(44%) rotate(7deg);opacity:0}}
+
+@media (max-width:900px){
+  .hero-fx{inset:-22px -14px; border-radius:24px; -webkit-mask-image:radial-gradient(ellipse 90% 78% at 50% 44%,#000 16%,rgba(0,0,0,.78) 55%,transparent 88%); mask-image:radial-gradient(ellipse 90% 78% at 50% 44%,#000 16%,rgba(0,0,0,.78) 55%,transparent 88%)}
+  #heroCanvas{opacity:.78}
+  .hero-copy{background:linear-gradient(180deg,rgba(12,21,40,.64),rgba(10,17,33,.50)) !important; padding:26px 20px 22px !important; border-radius:22px !important}
+  .hero-live{font-size:9.5px; letter-spacing:1.3px; gap:7px; margin-bottom:15px}
+  .hero-live b{font-size:8.5px}
+  .hero-art{display:none !important}
+}
+@media (prefers-reduced-motion:reduce){
+  .page-aurora,.hero-fx::before,.hero-fx::after,.hero-live .live-dot,.hero-art,.hero-art::after,.hero-scan{animation:none !important}
+  #heroCanvas{opacity:.55}
+}
