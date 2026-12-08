@@ -166,7 +166,7 @@
   @media(max-width:760px){.hero h1{font-size:38px}h2{font-size:26px}.steps{grid-template-columns:1fr;gap:28px}.grid2{grid-template-columns:1fr}.shots{grid-template-columns:repeat(2,1fr)}.navlinks{display:none}}
   .navdrive{font-size:12px;opacity:.72}
 </style>
-  <link rel="stylesheet" href="assets/et-dark.css?v=344hero">
+  <link rel="stylesheet" href="assets/et-dark.css?v=344hero2">
   <style>html,body{background:#0a1020;color:#eef3ff;color-scheme:dark}</style>
 </head>
 <body>
@@ -202,7 +202,7 @@
 </nav>
 
 <header class="hero wrap">
-  <div class="hero-fx" aria-hidden="true"><canvas id="heroCanvas"></canvas></div>
+  <div class="hero-fx" aria-hidden="true"><span class="hero-ring r1"></span><span class="hero-ring r2"></span><canvas id="heroCanvas"></canvas></div>
   <div class="hero-copy">
     <div class="hero-live"><span class="live-dot"></span><span>LOCAL HARNESS</span><b>37 MODELS</b></div>
     <div class="eyebrow" data-i18n="hero.eye">LOCAL OFFLINE SD · ANDROID / PC</div>
@@ -616,7 +616,7 @@
   var ctx = canvas.getContext("2d");
   var host = canvas.parentElement;
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var dpr = Math.min(window.devicePixelRatio || 1, 1.75);
   var W = 0, H = 0, nodes = [], links = [], raf = 0, last = 0;
 
   function build() {
@@ -626,8 +626,8 @@
       nodes.push({
         x: Math.random() * W,
         y: Math.random() * H,
-        vx: (Math.random() - .5) * .12,
-        vy: (Math.random() - .5) * .12,
+        vx: (Math.random() - .5) * .30,
+        vy: (Math.random() - .5) * .30,
         r: 1.1 + Math.random() * 1.6,
         hue: Math.random() < .45 ? 205 : 255
       });
@@ -638,7 +638,7 @@
       for (var b = a + 1; b < nodes.length; b++) {
         var dx = nodes[a].x - nodes[b].x, dy = nodes[a].y - nodes[b].y;
         var d = Math.sqrt(dx * dx + dy * dy);
-        if (d < maxD) links.push({ a: a, b: b, p: Math.random(), sp: .0007 + Math.random() * .0012 });
+        if (d < maxD) links.push({ a: a, b: b, p: Math.random(), sp: .0018 + Math.random() * .0032 });
       }
     }
   }
@@ -646,7 +646,7 @@
   function resize() {
     var r = host.getBoundingClientRect();
     W = Math.max(1, Math.round(r.width));
-    H = Math.max(1, Math.round(r.height));
+    H = Math.max(1, Math.round(Math.min(r.height, 840)));
     canvas.width = W * dpr;
     canvas.height = H * dpr;
     canvas.style.width = W + "px";
@@ -697,7 +697,7 @@
       var a = nodes[l.a], b = nodes[l.b];
       var x = a.x + (b.x - a.x) * l.p, y = a.y + (b.y - a.y) * l.p;
       ctx.fillStyle = "rgba(185,226,255,.95)";
-      ctx.beginPath(); ctx.arc(x, y, 1.9, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, 2.4, 0, Math.PI * 2); ctx.fill();
     }
     ctx.globalCompositeOperation = "source-over";
   }

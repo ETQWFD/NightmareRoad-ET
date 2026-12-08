@@ -161,12 +161,30 @@ body > header, body > section, body > footer{position:relative;z-index:1}
 
 .hero{position:relative;isolation:isolate}
 .hero-fx{
-  position:absolute; inset:-34px -9%; z-index:0; pointer-events:none;
+  position:absolute; inset:-34px -9% auto; height:min(100%,840px); z-index:0; pointer-events:none;
   overflow:hidden; border-radius:32px;
   -webkit-mask-image:radial-gradient(ellipse 72% 76% at 58% 48%, #000 12%, rgba(0,0,0,.82) 48%, transparent 82%);
   mask-image:radial-gradient(ellipse 72% 76% at 58% 48%, #000 12%, rgba(0,0,0,.82) 48%, transparent 82%);
 }
-#heroCanvas{display:block;width:100%;height:100%;opacity:.88}
+#heroCanvas{display:block;width:100%;height:100%;opacity:.88;position:relative;z-index:2}
+.hero-ring{
+  position:absolute; left:50%; top:50%; z-index:1; pointer-events:none;
+  transform:translate(-50%,-50%); border-radius:50%;
+  -webkit-mask-image:radial-gradient(circle,transparent 0 58%,#000 59% 62%,transparent 63%);
+  mask-image:radial-gradient(circle,transparent 0 58%,#000 59% 62%,transparent 63%);
+  will-change:transform;
+}
+.hero-ring.r1{
+  width:min(820px,112vw); aspect-ratio:1;
+  background:conic-gradient(from 20deg, transparent 0 62%, rgba(70,160,255,.28) 72%, rgba(160,120,255,.34) 78%, transparent 88% 100%);
+  animation:heroRing 26s linear infinite;
+}
+.hero-ring.r2{
+  width:min(560px,88vw); aspect-ratio:1; opacity:.65;
+  background:conic-gradient(from 180deg, transparent 0 58%, rgba(100,220,255,.22) 70%, rgba(120,150,255,.20) 76%, transparent 86% 100%);
+  animation:heroRing 18s linear infinite reverse;
+}
+@keyframes heroRing{from{transform:translate(-50%,-50%) rotate(0)}to{transform:translate(-50%,-50%) rotate(360deg)}}
 .hero-fx::before{
   content:""; position:absolute; inset:0; pointer-events:none; opacity:.42;
   background-image:
@@ -230,7 +248,7 @@ body > header, body > section, body > footer{position:relative;z-index:1}
 @keyframes heroScan{0%,100%{transform:translateX(-44%) rotate(7deg);opacity:0}18%{opacity:1}60%{opacity:.75}100%{transform:translateX(44%) rotate(7deg);opacity:0}}
 
 @media (max-width:900px){
-  .hero-fx{inset:-22px -14px; border-radius:24px; -webkit-mask-image:radial-gradient(ellipse 90% 78% at 50% 44%,#000 16%,rgba(0,0,0,.78) 55%,transparent 88%); mask-image:radial-gradient(ellipse 90% 78% at 50% 44%,#000 16%,rgba(0,0,0,.78) 55%,transparent 88%)}
+  .hero-fx{inset:-22px -14px auto; height:min(100%,760px); border-radius:24px; -webkit-mask-image:radial-gradient(ellipse 90% 78% at 50% 44%,#000 16%,rgba(0,0,0,.78) 55%,transparent 88%); mask-image:radial-gradient(ellipse 90% 78% at 50% 44%,#000 16%,rgba(0,0,0,.78) 55%,transparent 88%)}
   #heroCanvas{opacity:.78}
   .hero-copy{background:linear-gradient(180deg,rgba(12,21,40,.64),rgba(10,17,33,.50)) !important; padding:26px 20px 22px !important; border-radius:22px !important}
   .hero-live{font-size:9.5px; letter-spacing:1.3px; gap:7px; margin-bottom:15px}
@@ -238,6 +256,6 @@ body > header, body > section, body > footer{position:relative;z-index:1}
   .hero-art{display:none !important}
 }
 @media (prefers-reduced-motion:reduce){
-  .page-aurora,.hero-fx::before,.hero-fx::after,.hero-live .live-dot,.hero-art,.hero-art::after,.hero-scan{animation:none !important}
+  .page-aurora,.hero-fx::before,.hero-fx::after,.hero-ring,.hero-live .live-dot,.hero-art,.hero-art::after,.hero-scan{animation:none !important}
   #heroCanvas{opacity:.55}
 }
