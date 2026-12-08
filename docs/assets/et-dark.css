@@ -259,3 +259,8 @@ body > header, body > section, body > footer{position:relative;z-index:1}
   .page-aurora,.hero-fx::before,.hero-fx::after,.hero-ring,.hero-live .live-dot,.hero-art,.hero-art::after,.hero-scan{animation:none !important}
   #heroCanvas{opacity:.55}
 }
+
+/* et.269b: the legacy body::before aurora is hidden behind the opaque body
+   background and still costs a composited animation on phones.  The visible
+   .page-aurora layer replaces it; switch the legacy layer off completely. */
+body::before{display:none !important;animation:none !important}
