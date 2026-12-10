@@ -410,6 +410,7 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
     var showBgmDialog by remember { mutableStateOf(false) }
     var showCustomNpuModelDialog by remember { mutableStateOf(false) }
     var showDitImportDialog by remember { mutableStateOf(false) }
+    var showCivitaiDialog by remember { mutableStateOf(false) }
     var isConverting by remember { mutableStateOf(false) }
     var conversionProgress by remember { mutableStateOf("") }
     var extractByteProgress by remember { mutableStateOf<ExtractByteProgress?>(null) }
@@ -1210,6 +1211,15 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
         )
     }
 
+    if (showCivitaiDialog) {
+        CivitaiBrowserDialog(
+            onDismiss = { showCivitaiDialog = false },
+            onDownloadEnqueued = {
+                scope.launch { modelRepository.refreshAllModels() }
+            },
+        )
+    }
+
     if (showCustomNpuModelDialog) {
         CustomNpuModelDialog(
             context,
@@ -1510,6 +1520,9 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                     } else {
                         // et.130: announcement + redeem entries live in the HOME
                         // top bar (not the generation page).
+                        IconButton(onClick = { showCivitaiDialog = true }) {
+                            Icon(Icons.Default.CloudDownload, "Civitai 在线模型")
+                        }
                         var showAnnHome by remember { mutableStateOf(false) }
                         var showRedeemHome by remember { mutableStateOf(false) }
                         // et.130追加11: red unread badge on the home bell.
@@ -1933,6 +1946,14 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                                         onClick = {
                                             showAddMenu = false
                                             showUrlImportDialog = true
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Civitai 在线模型") },
+                                        leadingIcon = { Icon(Icons.Default.CloudDownload, null) },
+                                        onClick = {
+                                            showAddMenu = false
+                                            showCivitaiDialog = true
                                         },
                                     )
                                 }
@@ -2604,6 +2625,8 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                             }
                         }
                     }
+                    // Civitai online library + LoRA directory
+                    item { CivitaiSettingsCard() }
                     // Appearance (theme) section
                     item { AppearanceSection() }
                     // et.31/258: content restriction switch (default OFF, persisted).

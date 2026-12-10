@@ -1,0 +1,18 @@
+最新版本 et.273（347）
+
+本次更新：
+1) 新增 Civitai 在线模型库：模型页顶栏和“+ 添加/导入模型”菜单都能进入，支持 LoRA / 检查点搜索、Anima/SDXL/Illustrious/Pony 基础模型筛选、下载最多/评分最高/最新排序、收藏夹、版本选择和系统下载通知。
+2) 修掉“Civitai 能搜不能下”的根因：civitai.work 的下载接口只返回 307，跳到 b2.civitai.com 后实测 503；现在默认改走 Xget 的 /civitai/api/download 通道。实测完整下载 57.4MB 的 LoRA 用时 5.6 秒，文件头、safetensors 元数据校验通过。
+3) 搜索增加自动回退：自定义镜像失败时依次尝试 Xget、civitai.work、civitai.com；设置页可改镜像/代理。公共镜像不会收到个人 API Key，只有 civitai.com 会收到，避免令牌外泄。
+4) LoRA 目录可选 Download/LocalDream/lora（推荐，与 TurnipDream 共用）或 Download/NightmareRoad-ET/lora；检查点固定下载到 Download/LocalDream/models，交给系统 DownloadManager，关掉 App 也能继续下。
+5) 收藏不再触发整页重新搜索：点星标立即生效，不会再等 2 秒并跳回顶部；封面统一 360px WebP，加内存 LRU 缓存，返回旧搜索页秒开。
+6) Civitai 页顶栏新增设置入口，可直接改镜像、API Key、LoRA 目录并“测试连接”，不用退回设置页找。
+7) 社区加载继续使用 256px 缩略图（约 15KB）、首屏预取 18 张、60 秒低频轮询；网格优先 thumb、预览再换 768px thumb2，弱网不再一张图转半天。
+8) 登录入口保持集中：邮箱注册 / 登录 / 头像 / 昵称 / 退出都在“邮箱登录 / 注册”；GitHub / Gitee 私人令牌单独在“云备份登录”，令牌框支持显示/隐藏、从剪贴板粘贴、清空，键盘弹出不会挡住输入框。
+9) 保存图片、授权失败回退、模型下载断点续传等上一版修复全部保留；覆盖安装，模型、账号、收藏不受影响。
+10) 版本 4.0.4-et.273 / versionCode 347，签名证书与旧版一致。
+
+说明：
+- Civitai 只请求并显示 SFW 内容，没有 18+ 开关。
+- 公共加速节点速度和可达性受当地网络影响；大检查点（数 GB）仍建议 Wi-Fi。若某个模型在 Xget 不可达，可在 Civitai 设置里换成自己的代理地址。
+- Z-Image / FLUX.2 / Qwen Image 仍需 arm64 + 骁龙 8 Elite 级 NPU 与大内存；Anima 面向 SM8550+ / 8GB。低于门槛可以下载留档，但不能本机运行，这是硬件限制。
