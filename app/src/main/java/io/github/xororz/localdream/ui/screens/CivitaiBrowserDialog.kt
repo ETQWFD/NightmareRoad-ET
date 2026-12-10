@@ -1,7 +1,10 @@
 package io.github.xororz.localdream.ui.screens
 
 import android.app.DownloadManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.widget.Toast
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -79,12 +84,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import io.github.xororz.localdream.service.CivitaiClient
+import io.github.xororz.localdream.service.CivitaiDownload
+import io.github.xororz.localdream.service.CivitaiDownloadStatus
+import io.github.xororz.localdream.service.CivitaiDownloads
 import io.github.xororz.localdream.service.CivitaiFavorites
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * Civitai browser: the Android counterpart of TurnipDream's online model
@@ -115,6 +126,7 @@ fun CivitaiBrowserDialog(
     var sortMenu by remember { mutableStateOf(false) }
     var favoriteTick by remember { mutableIntStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
+    var showDownloads by remember { mutableStateOf(false) }
     val favorites = remember(favoriteTick, items) { CivitaiFavorites.list(context) }
     val favoriteIds = favorites.map { it.id }.toSet()
 
@@ -205,6 +217,9 @@ fun CivitaiBrowserDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    IconButton(onClick = { showDownloads = true }) {
+                        Icon(Icons.Default.Download, contentDescription = "下载管理")
+                    }
                     IconButton(onClick = { showSettings = true }) {
                         Icon(Icons.Default.Settings, contentDescription = "Civitai 设置")
                     }
@@ -230,6 +245,7 @@ fun CivitaiBrowserDialog(
                             }
                             IconButton(onClick = {
                                 submitted = query.trim()
+                                refresh++
                                 focus.clearFocus()
                             }) {
                                 Icon(Icons.Default.Search, "搜索")
@@ -244,6 +260,7 @@ fun CivitaiBrowserDialog(
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(
                         onSearch = {
                             submitted = query.trim()
+                            refresh++
                             focus.clearFocus()
                         },
                     ),
@@ -406,17 +423,24 @@ fun CivitaiBrowserDialog(
         )
     }
 
+    if (showDownloads) {
+        CivitaiDownloadsDialog(
+            onDismiss = { showDownloads = false },
+            onChanged = {},
+        )
+    }
+
     versionPicker?.let { model ->
         VersionPickerDialog(
             model = model,
             onDismiss = { versionPicker = null },
             onPick = { version ->
-                val ok = enqueueCivitaiDownload(context, model, version)
+                val record = enqueueCivitaiDownload(context, model, version)
                 versionPicker = null
-                if (ok) {
+                if (record != null) {
                     Toast.makeText(
                         context,
-                        "已交给系统下载：Download/${civitaiSubdir(context, model)}/",
+                        "已交给系统下载：Download/${record.subdir}/",
                         Toast.LENGTH_LONG,
                     ).show()
                     onDownloadEnqueued()
@@ -593,16 +617,15 @@ private fun enqueueCivitaiDownload(
     context: Context,
     model: CivitaiClient.CivitaiModel,
     version: CivitaiClient.CivitaiVersion,
-): Boolean = runCatching {
+): CivitaiDownload? = runCatching {
     val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
     val rawName = version.files.firstOrNull()?.name
         ?.takeIf { it.isNotBlank() }
         ?: ("${model.name}-${version.id}.safetensors")
     val name = rawName.replace(Regex("[\\\\/:*?\"<>|]"), "_")
     val subdir = civitaiSubdir(context, model)
-    val request = DownloadManager.Request(
-        Uri.parse(CivitaiClient.downloadUrl(context, version.id)),
-    )
+    val url = CivitaiClient.downloadUrl(context, version.id)
+    val request = DownloadManager.Request(Uri.parse(url))
         .setTitle(model.name)
         .setDescription("${model.displayType} · ${version.baseModel} · ${version.sizeText()}")
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
@@ -612,11 +635,187 @@ private fun enqueueCivitaiDownload(
         )
         .setAllowedOverMetered(true)
         .setAllowedOverRoaming(false)
-    CivitaiClient.apiKey(context).takeIf { it.isNotBlank() }?.let {
-        request.addRequestHeader("Authorization", "Bearer $it")
+    // Security: DownloadManager follows the same rule as search. Only the
+    // official civitai.com host may receive the personal API key; Xget /
+    // civitai.work / user proxies must never see it.
+    if (url.startsWith("https://civitai.com/") || url.startsWith("https://www.civitai.com/")) {
+        CivitaiClient.apiKey(context).takeIf { it.isNotBlank() }?.let {
+            request.addRequestHeader("Authorization", "Bearer $it")
+        }
     }
-    dm.enqueue(request) > 0L
-}.getOrDefault(false)
+    val id = dm.enqueue(request)
+    if (id <= 0L) return@runCatching null
+    val record = CivitaiDownload(
+        id = id,
+        title = model.name,
+        fileName = name,
+        subdir = subdir,
+        url = url,
+        mime = "application/octet-stream",
+        totalBytes = (version.files.firstOrNull()?.sizeKb ?: 0.0).toLong() * 1024L,
+        addedAt = System.currentTimeMillis(),
+    )
+    CivitaiDownloads.add(context, record)
+    record
+}.getOrNull()
+
+/**
+ * Download ledger: progress, cancel and "open" for files that DownloadManager
+ * completed. The dialog is intentionally explicit about the final path, so a
+ * user who wants to use the LoRA in another local engine can find it without
+ * guessing whether it went to Download/LocalDream or the app sandbox.
+ */
+@Composable
+private fun CivitaiDownloadsDialog(
+    onDismiss: () -> Unit,
+    onChanged: () -> Unit,
+) {
+    val context = LocalContext.current
+    var records by remember { mutableStateOf(CivitaiDownloads.list(context)) }
+    var statuses by remember { mutableStateOf<Map<Long, CivitaiDownloadStatus>>(emptyMap()) }
+
+    LaunchedEffect(records) {
+        while (true) {
+            statuses = records.mapNotNull { r ->
+                CivitaiDownloads.status(context, r.id)?.let { r.id to it }
+            }.toMap()
+            delay(1000)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("下载管理", modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    val done = statuses.filterValues { it.success || it.failed }.keys
+                    CivitaiDownloads.clearFinished(context, done)
+                    records = CivitaiDownloads.list(context)
+                    statuses = statuses - done
+                    onChanged()
+                }) { Text("清除已完成") }
+            }
+        },
+        text = {
+            if (records.isEmpty()) {
+                Text("还没有 Civitai 下载任务。", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 520.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    records.forEach { record ->
+                        val status = statuses[record.id]
+                        val downloaded = status?.downloaded ?: 0L
+                        val total = status?.total?.takeIf { it > 0 } ?: record.totalBytes
+                        val progress = if (total > 0) (downloaded.toFloat() / total).coerceIn(0f, 1f) else 0f
+                        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                            Text(record.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${record.fileName} · ${record.subdir}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            if (status == null) {
+                                Text("任务已丢失，可重新下载", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                            } else {
+                                LinearProgressIndicator(
+                                    progress = { if (status.success) 1f else progress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Text(
+                                    when {
+                                        status.success -> "已完成 · ${formatDownloadBytes(total)}"
+                                        status.failed -> "失败（${status.reason}）"
+                                        status.running -> "${formatDownloadBytes(downloaded)} / ${formatDownloadBytes(total)} · ${(progress * 100).toInt()}%"
+                                        else -> "等待中"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (status.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (status.running) {
+                                        TextButton(onClick = {
+                                            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                                            dm.remove(record.id)
+                                            CivitaiDownloads.remove(context, record.id)
+                                            records = CivitaiDownloads.list(context)
+                                            statuses = statuses - record.id
+                                            onChanged()
+                                        }) { Text("取消") }
+                                    }
+                                    if (status.success) {
+                                        TextButton(onClick = { openCivitaiDownload(context, record) }) { Text("打开") }
+                                        TextButton(onClick = { copyCivitaiPath(context, record) }) { Text("复制路径") }
+                                        TextButton(onClick = {
+                                            CivitaiDownloads.remove(context, record.id)
+                                            records = CivitaiDownloads.list(context)
+                                            statuses = statuses - record.id
+                                            onChanged()
+                                        }) { Text("移除记录") }
+                                    }
+                                    if (status.failed) {
+                                        TextButton(onClick = {
+                                            CivitaiDownloads.remove(context, record.id)
+                                            records = CivitaiDownloads.list(context)
+                                            statuses = statuses - record.id
+                                            onChanged()
+                                        }) { Text("移除") }
+                                    }
+                                }
+                            }
+                            HorizontalDivider(Modifier.padding(top = 6.dp))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
+}
+
+private fun openCivitaiDownload(context: Context, record: CivitaiDownload) {
+    val file = record.localFile()
+    if (!file.isFile) {
+        copyCivitaiPath(context, record)
+        Toast.makeText(context, "文件尚未落盘，已复制路径", Toast.LENGTH_SHORT).show()
+        return
+    }
+    runCatching {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file,
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, record.mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }.onFailure {
+        copyCivitaiPath(context, record)
+        Toast.makeText(context, "没有可打开此文件的应用，已复制路径", Toast.LENGTH_LONG).show()
+    }
+}
+
+private fun copyCivitaiPath(context: Context, record: CivitaiDownload) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText("Civitai download path", record.localFile().absolutePath))
+    Toast.makeText(context, record.localFile().absolutePath, Toast.LENGTH_LONG).show()
+}
+
+private fun formatDownloadBytes(bytes: Long): String = when {
+    bytes >= 1_000_000_000 -> "%.1fGB".format(bytes / 1_000_000_000.0)
+    bytes >= 1_000_000 -> "%.0fMB".format(bytes / 1_000_000.0)
+    bytes >= 1_000 -> "%.0fKB".format(bytes / 1_000.0)
+    else -> "$bytes B"
+}
 
 /**
  * Settings card: mirror, optional API key, and where LoRA files are saved.

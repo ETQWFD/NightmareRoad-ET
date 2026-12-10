@@ -435,6 +435,8 @@
     <string name="z_image_turbo_description">6B DiT, 8 스텝.</string>
     <string name="flux2_klein_description">4B DiT, 4 스텝.</string>
     <string name="qwen_image_2_1_description">Q4_0 DiT + Qwen3-VL-8B, 20 스텝.</string>
+    <string name="anima_2_9b_description">Anima 2.9B 애니 DiT(MiaoMiao RealSkin 스타일), 20스텝, 8 Gen 2+ / 12GB.</string>
+    <string name="qwen_image_2_1_turbo_description">Q4_K_M Turbo DiT + Qwen3-VL-8B, 8스텝, SD 8 Elite NPU.</string>
     <string name="flux_edit">편집</string>
     <string name="flux_base_image">기본 이미지</string>
     <string name="flux_reference_images">참조 이미지</string>
