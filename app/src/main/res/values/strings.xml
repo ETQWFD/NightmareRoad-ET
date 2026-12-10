@@ -112,6 +112,7 @@
     <string name="gate_abi">Locked: this is a 64-bit high-performance model that a 32-bit phone cannot load. Use it on a 64-bit phone to unlock the download; the SD1.5 models on this list still work on the current 32-bit phone.</string>
     <string name="gate_android">Requires Android 12 or newer.</string>
     <string name="gate_npu_dit">Requires a Snapdragon 8 Elite (SM8750) or newer NPU, arm64, Android 12+.</string>
+    <string name="gate_npu_anima">Requires a Snapdragon 8 Gen 2 (SM8550) or newer NPU, arm64, Android 12+.</string>
     <string name="gate_npu_sdxl">Requires a Snapdragon 8 Gen 3 (SM8650) or newer NPU.</string>
     <string name="gate_npu_vendor">This model\'s NPU acceleration only supports Qualcomm Snapdragon NPUs; a %1$s chip was detected and cannot expose that NPU (true even on high-end/Android 16 devices — a hardware difference, not a software bug). Use an SD1.5 model instead, and enable GPU(OpenCL) or CPU in Advanced settings.</string>
     <string name="gate_ram">Not enough RAM: needs about %1$s, this phone has %2$s.</string>
@@ -589,6 +590,7 @@
     <string name="failed_to_start_backend">Failed to start backend: %s</string>
     <string name="dit_engine_missing">DiT engine not installed</string>
     <string name="z_image_turbo_description">6B DiT, 8 steps.</string>
+    <string name="anima_turbo_description">2B anime DiT, 8 steps, Snapdragon 8 Gen 2+.</string>
     <string name="flux2_klein_description">4B DiT, 4 steps.</string>
     <string name="qwen_image_2_1_description">Q4_0 DiT with Qwen3-VL-8B, 20 steps.</string>
     <string name="qwen_image_2_1_uc_description">Uncensored Q4_0 DiT with Qwen3-VL-8B, 20 steps.</string>

@@ -32,6 +32,10 @@ typedef enum {
   DIT_MODEL_Z_IMAGE = 0,
   DIT_MODEL_FLUX2_KLEIN = 1,
   DIT_MODEL_QWEN_IMAGE_2_1 = 2,
+  // Anima 2B/2.9B on the ordinary diffusion-model path. Unlike the older QNN
+  // Anima package this one is a single safetensors/GGUF transformer plus the
+  // Qwen3-0.6B text encoder and Qwen-Image VAE, all loaded by libdit_engine.so.
+  DIT_MODEL_ANIMA = 3,
 } dit_model_kind;
 
 typedef struct {

@@ -60,6 +60,11 @@ struct ServerOptions {
     kSdxl,
     kSdxlMnn,
     kAnima,
+    // Same Anima transformer, but the modern single-file DiT path: an
+    // imported .safetensors/.gguf transformer plus Qwen3-0.6B text encoder
+    // and Qwen-Image VAE, all loaded by libdit_engine.so. The older kAnima
+    // value above is the split QNN .bin package and must stay untouched.
+    kAnimaDit,
     kZImage,
     kFlux2Klein,
     kQwenImage21,
@@ -102,7 +107,8 @@ struct ServerOptions {
   // DiT formats served by libdit_engine.so: no fixed canvas, no QNN contexts.
   bool isDit() const {
     return type == ModelType::kZImage || type == ModelType::kFlux2Klein ||
-           type == ModelType::kQwenImage21;
+           type == ModelType::kQwenImage21 ||
+           type == ModelType::kAnimaDit;
   }
 };
 
@@ -110,7 +116,7 @@ static void showHelp() {
   std::cout
       << "Usage:\n"
          "  stable_diffusion_core --type "
-         "<sd15cpu|sd15npu|sdxl|sdxlmnn|anima|zimage|klein|qwen21> "
+         "<sd15cpu|sd15npu|sdxl|sdxlmnn|anima|animadit|zimage|klein|qwen21> "
          "--model_dir <dir> [--lib_dir <dir>] [options]\n"
          "  stable_diffusion_core --upscaler_mode [--lib_dir <dir>] "
          "[options]\n"
@@ -118,8 +124,8 @@ static void showHelp() {
          "\n"
          "Modes:\n"
          "  --type <type>          Model format: sd15cpu (MNN), sd15npu "
-         "(QNN), sdxl (QNN), sdxlmnn (MNN), anima (QNN), "
-         "zimage/klein/qwen21 "
+         "(QNN), sdxl (QNN), sdxlmnn (MNN), anima (QNN split), "
+         "animadit/zimage/klein/qwen21 "
          "(DiT engine)\n"
          "  --upscaler_mode        Upscale-only server, no diffusion model\n"
          "  --convert <dir>        Convert model.safetensors in <dir> to MNN "
@@ -285,6 +291,8 @@ static ServerOptions processCommandLine(int argc, char **argv) {
     opts.type = ServerOptions::ModelType::kSd15Npu;
   else if (typeStr == "anima")
     opts.type = ServerOptions::ModelType::kAnima;
+  else if (typeStr == "animadit")
+    opts.type = ServerOptions::ModelType::kAnimaDit;
   else if (typeStr == "zimage")
     opts.type = ServerOptions::ModelType::kZImage;
   else if (typeStr == "klein")
@@ -351,12 +359,27 @@ static std::unique_ptr<Pipeline> createPipeline(const ServerOptions &opts,
   // engine .so ships in the APK's native library directory. Its FastRPC skels
   // are copied from assets into the shared runtime directory at app startup.
   if (opts.isDit()) {
-    std::string dit_path =
-        (dir / (opts.type == ServerOptions::ModelType::kQwenImage21
-                    ? "dit.gguf"
-                    : "dit.safetensors"))
-            .string();
+    const bool animaDit = opts.type == ServerOptions::ModelType::kAnimaDit;
+    std::string dit_path;
+    if (opts.type == ServerOptions::ModelType::kQwenImage21) {
+      dit_path = (dir / "dit.gguf").string();
+    } else if (animaDit) {
+      // Imported Anima models keep whichever container the user supplied.
+      // The engine sniffs safetensors/GGUF from the file itself.
+      const auto sf = dir / "dit.safetensors";
+      const auto gguf = dir / "dit.gguf";
+      dit_path = std::filesystem::exists(sf) ? sf.string() : gguf.string();
+    } else {
+      dit_path = (dir / "dit.safetensors").string();
+    }
     std::string llm_path = (dir / "llm.gguf").string();
+    if (animaDit) {
+      // Anima's Qwen3-0.6B encoder is distributed as safetensors upstream;
+      // also accept a GGUF conversion instead of requiring a re-download.
+      const auto sf = dir / "llm.safetensors";
+      const auto gguf = dir / "llm.gguf";
+      llm_path = std::filesystem::exists(sf) ? sf.string() : gguf.string();
+    }
     std::string llm_vision_path =
         opts.type == ServerOptions::ModelType::kQwenImage21
             ? (dir / "llm_vision.gguf").string()
@@ -377,7 +400,9 @@ static std::unique_ptr<Pipeline> createPipeline(const ServerOptions &opts,
             ? DIT_MODEL_Z_IMAGE
             : opts.type == ServerOptions::ModelType::kFlux2Klein
                   ? DIT_MODEL_FLUX2_KLEIN
-                  : DIT_MODEL_QWEN_IMAGE_2_1;
+                  : opts.type == ServerOptions::ModelType::kAnimaDit
+                        ? DIT_MODEL_ANIMA
+                        : DIT_MODEL_QWEN_IMAGE_2_1;
     return std::make_unique<PipelineDit>(
         text_encoder, opts.model_dir, engine_path, dit_path, llm_path,
         llm_vision_path, vae_path, kind, opts.dit_backend,

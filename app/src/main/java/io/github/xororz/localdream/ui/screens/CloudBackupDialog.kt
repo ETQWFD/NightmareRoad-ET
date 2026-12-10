@@ -80,6 +80,7 @@ fun CloudBackupDialog(onDismiss: () -> Unit) {
 
     var provider by remember { mutableStateOf(store.loggedInProviders().firstOrNull()?.provider ?: CloudConfig.Provider.GITHUB) }
     var pat by remember { mutableStateOf("") }
+    var patVisible by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var showExisting by remember { mutableStateOf(false) }
@@ -179,10 +180,31 @@ fun CloudBackupDialog(onDismiss: () -> Unit) {
                                 onValueChange = { pat = it },
                                 label = { Text(stringResource(R.string.cloud_backup_pat_hint)) },
                                 singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
+                                visualTransformation = if (patVisible) {
+                                    androidx.compose.ui.text.input.VisualTransformation.None
+                                } else {
+                                    PasswordVisualTransformation()
+                                },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                trailingIcon = {
+                                    TextButton(onClick = { patVisible = !patVisible }) {
+                                        Text(if (patVisible) "隐藏" else "显示")
+                                    }
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = {
+                                    val txt = clipboard.getText()?.text.orEmpty().trim()
+                                    if (txt.isNotEmpty()) {
+                                        pat = txt
+                                        status = "已从剪贴板粘贴 ${txt.length} 个字符"
+                                    } else {
+                                        status = "剪贴板为空"
+                                    }
+                                }) { Text("从剪贴板粘贴令牌") }
+                                TextButton(onClick = { pat = "" }) { Text("清空") }
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Button(
                                     enabled = !busy && pat.isNotBlank(),
