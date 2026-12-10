@@ -840,7 +840,7 @@ class BackendService : Service() {
             if ((backendType == "sdxl" || backendType == "sdxlmnn") && sdxlLowRam) {
                 command += "--lowram"
             }
-            if (backendType == "anima" && animaLowRam) {
+            if ((backendType == "anima" || backendType == "animadit") && animaLowRam) {
                 command += "--lowram"
                 // Aggressive variant: never hold both DiT halves resident at
                 // once, so 12GB devices can run Anima low-RAM. Slower per step.
