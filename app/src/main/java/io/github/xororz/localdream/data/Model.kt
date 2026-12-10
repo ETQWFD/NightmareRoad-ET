@@ -364,6 +364,18 @@ data class Model(
             "Qwen/Qwen3-4B/resolve/main/tokenizer.json|tokenizer.json",
         )
 
+        val QWEN_IMAGE_2_1_TURBO_PACKAGE_FILES = listOf(
+            "unsloth/Qwen-Image-2.1-Turbo-GGUF/resolve/main/" +
+                "qwen-image-2.1-turbo-Q4_K_M.gguf|dit.gguf",
+            "bartowski/Qwen_Qwen3-VL-8B-Instruct-GGUF/resolve/main/" +
+                "Qwen_Qwen3-VL-8B-Instruct-Q4_0.gguf|llm.gguf",
+            "bartowski/Qwen_Qwen3-VL-8B-Instruct-GGUF/resolve/main/" +
+                "mmproj-Qwen_Qwen3-VL-8B-Instruct-f16.gguf|llm_vision.gguf",
+            "Qwen/Qwen3-VL-8B-Instruct/resolve/main/tokenizer.json|tokenizer.json",
+            "Comfy-Org/Qwen-Image-2.1/resolve/main/vae/" +
+                "qwen_image_2.1_vae_bf16.safetensors|vae.safetensors",
+        )
+
         val QWEN_IMAGE_2_1_PACKAGE_FILES = listOf(
             "leejet/Qwen-Image-2.1-GGUF/resolve/main/" +
                 "qwen_image_2.1-Q4_0.gguf|dit.gguf",
@@ -384,6 +396,16 @@ data class Model(
         val ANIMA_TURBO_PACKAGE_FILES = listOf(
             "circlestone-labs/Anima/resolve/main/split_files/diffusion_models/" +
                 "anima-turbo-v1.1.safetensors|dit.safetensors",
+            "circlestone-labs/Anima/resolve/main/split_files/text_encoders/" +
+                "qwen_3_06b_base.safetensors|llm.safetensors",
+            "circlestone-labs/Anima/resolve/main/split_files/vae/" +
+                "qwen_image_vae.safetensors|vae.safetensors",
+            "Qwen/Qwen3-0.6B/resolve/main/tokenizer.json|tokenizer.json",
+        )
+
+        val ANIMA_2_9B_PACKAGE_FILES = listOf(
+            "Gazingstars123/Anima-2.9B/resolve/main/" +
+                "Anima-2.9B-preview-v1.safetensors|dit.safetensors",
             "circlestone-labs/Anima/resolve/main/split_files/text_encoders/" +
                 "qwen_3_06b_base.safetensors|llm.safetensors",
             "circlestone-labs/Anima/resolve/main/split_files/vae/" +
@@ -962,10 +984,12 @@ class ModelRepository private constructor(private val context: Context) {
             add(createZImageTurboModel())
             add(createFlux2KleinModel())
             add(createQwenImage21Model())
+            add(createQwenImage21TurboModel())
             add(createQwenImage21UcModel())
             add(createQwenImage21Q3Model())
             add(createQwenImage21UcQ5Model())
             add(createAnimaTurboModel())
+            add(createAnima29BModel())
             add(createIllustriousV16Model())
             add(createIllustriousV16Dmd2Model())
             add(createCyberRealisticV10Model())
@@ -1041,6 +1065,7 @@ class ModelRepository private constructor(private val context: Context) {
             "qwen_image_2_1_uc",
             "qwen_image_2_1_q3",
             "qwen_image_2_1_uc_q5",
+            "qwen_image_2_1_turbo",
         )
         predefinedModels
             .filter { it.id in cpuMirrorIds }
@@ -1204,6 +1229,72 @@ class ModelRepository private constructor(private val context: Context) {
             ditKind = "qwen21",
             ramRequiredBytes = 16L * 1024 * 1024 * 1024,
             storageRequiredBytes = 13L * 1000 * 1000 * 1000,
+        )
+    }
+
+    private fun createQwenImage21TurboModel(): Model {
+        val id = "qwen_image_2_1_turbo"
+        return Model(
+            id = id,
+            name = "Qwen Image 2.1 Turbo",
+            description = context.getString(R.string.qwen_image_2_1_turbo_description),
+            baseUrl = baseUrl,
+            packageFiles = Model.QWEN_IMAGE_2_1_TURBO_PACKAGE_FILES,
+            generationSize = 1024,
+            // 4.2 GB DiT + ~4.7 GB Qwen3-VL-8B Q4_0 + 1.6 GB vision
+            // projector + 0.25 GB VAE. The old 8.6 GB gate passed preflight
+            // but ran out of space near the end, which looked like "this new
+            // model cannot download".
+            approximateSize = "10.8GB",
+            isDownloaded = Model.isDitPackageDownloaded(
+                context,
+                id,
+                "qwen21",
+                Model.QWEN_IMAGE_2_1_TURBO_PACKAGE_FILES,
+            ),
+            codeDefaults = ModelConfig(
+                prompt = "masterpiece, best quality, highly detailed, ",
+                negativePrompt = "lowres, bad anatomy, worst quality, jpeg artifacts",
+                steps = 8f,
+                cfg = 1f,
+                scheduler = "euler",
+            ),
+            runOnCpu = false,
+            ditKind = "qwen21",
+            ramRequiredBytes = 14L * 1024 * 1024 * 1024,
+            storageRequiredBytes = 12_000_000_000L,
+        )
+    }
+
+    private fun createAnima29BModel(): Model {
+        val id = "anima_2_9b"
+        return Model(
+            id = id,
+            name = "Anima 2.9B",
+            description = context.getString(R.string.anima_2_9b_description),
+            baseUrl = baseUrl,
+            packageFiles = Model.ANIMA_2_9B_PACKAGE_FILES,
+            generationSize = 1024,
+            approximateSize = "7.3GB",
+            isDownloaded = Model.isDitPackageDownloaded(
+                context,
+                id,
+                "anima",
+                Model.ANIMA_2_9B_PACKAGE_FILES,
+            ),
+            codeDefaults = ModelConfig(
+                prompt = "masterpiece, best quality, 1girl, solo, " +
+                    "detailed eyes, cinematic lighting, ",
+                negativePrompt = "lowres, bad anatomy, bad hands, " +
+                    "extra fingers, worst quality, jpeg artifacts, watermark",
+                steps = 20f,
+                cfg = 4f,
+                scheduler = "euler",
+            ),
+            runOnCpu = false,
+            ditKind = "anima",
+            ramRequiredBytes = 12L * 1024 * 1024 * 1024,
+            storageRequiredBytes = 7_800_000_000L,
         )
     }
 
@@ -2087,6 +2178,8 @@ class ModelRepository private constructor(private val context: Context) {
             "beautifantasy_cpu", "ethereallux_cpu",
             // DiT
             "z_image_turbo", "flux2_klein_4b", "qwen_image_2_1", "qwen_image_2_1_uc",
+            "qwen_image_2_1_q3", "qwen_image_2_1_uc_q5", "qwen_image_2_1_turbo",
+            "anima_turbo_1_1", "anima_2_9b",
         )
 
         fun isReservedModelId(id: String): Boolean = id in RESERVED_MODEL_IDS

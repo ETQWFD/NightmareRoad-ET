@@ -541,6 +541,8 @@
     <string name="anima_turbo_description">2B 動漫 DiT，8 步，驍龍 8 Gen2 以上。</string>
     <string name="flux2_klein_description">4B DiT，4 步。</string>
     <string name="qwen_image_2_1_description">Q4_0 DiT + Qwen3-VL-8B，20 步。</string>
+    <string name="anima_2_9b_description">2.9B 動漫 DiT（MiaoMiao RealSkin 風格），20 步，驍龍 8 Gen2+ / 12GB。</string>
+    <string name="qwen_image_2_1_turbo_description">Q4_K_M 加速 DiT + Qwen3-VL-8B，8 步，驍龍 8 至尊版 NPU。</string>
     <string name="qwen_image_2_1_uc_description">無審查(UC) Q4_0 DiT + Qwen3-VL-8B，20 步。</string>
     <string name="qwen_image_2_1_q3_description">最小千問 Image 2.1：Q3_K DiT（整包約 9.9GB）+ Qwen3-VL-8B，需驍龍8至尊版 NPU，20 步。</string>
     <string name="qwen_image_2_1_uc_q5_description">無審查高畫質 Q5_K_M DiT（整包約 11.9GB）+ Qwen3-VL-8B，需驍龍8至尊版 NPU，20 步。</string>

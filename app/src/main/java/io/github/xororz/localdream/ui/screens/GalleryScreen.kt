@@ -195,12 +195,18 @@ fun GalleryScreen(navController: NavController) {
         if (items.isEmpty()) return@LaunchedEffect
         val loader = coil.Coil.imageLoader(ctx)
         items.take(18).forEach { g ->
-            val u = g.gridThumbUrls.firstOrNull() ?: return@forEach
+            // 2026-12：以前预取的是 gridThumbUrls.first() 单条 URL，而网格
+            // FallbackImage 用 MirrorRequest(key = mirror:url1|url2|...) 请求；
+            // 两者 Coil 缓存 key 不同，预取等于白做。这里用同一个
+            // MirrorRequest + RGB565，网格首屏直接命中内存/磁盘缓存，
+            // 弱网下也不用再等第一批镜像探测。
+            val batch = g.gridThumbUrls.take(6)
+            if (batch.isEmpty()) return@forEach
             loader.enqueue(
                 coil.request.ImageRequest.Builder(ctx)
-                    .data(u)
+                    .data(io.github.xororz.localdream.ui.components.MirrorRequest(batch))
                     .size(360, 360)
-                    .bitmapConfig(android.graphics.Bitmap.Config.ARGB_8888)
+                    .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
                     .diskCachePolicy(coil.request.CachePolicy.ENABLED)
                     .networkCachePolicy(coil.request.CachePolicy.ENABLED)
                     .build(),

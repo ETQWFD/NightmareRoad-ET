@@ -593,6 +593,8 @@
     <string name="anima_turbo_description">2B anime DiT, 8 steps, Snapdragon 8 Gen 2+.</string>
     <string name="flux2_klein_description">4B DiT, 4 steps.</string>
     <string name="qwen_image_2_1_description">Q4_0 DiT with Qwen3-VL-8B, 20 steps.</string>
+    <string name="anima_2_9b_description">Anima 2.9B anime DiT (MiaoMiao RealSkin-style), 20 steps, 8 Gen 2+ / 12GB.</string>
+    <string name="qwen_image_2_1_turbo_description">Q4_K_M Turbo DiT with Qwen3-VL-8B, 8 steps, SD 8 Elite NPU.</string>
     <string name="qwen_image_2_1_uc_description">Uncensored Q4_0 DiT with Qwen3-VL-8B, 20 steps.</string>
     <string name="qwen_image_2_1_q3_description">Smallest Qwen Image 2.1: Q3_K DiT (~9.9GB package) with Qwen3-VL-8B, needs SD8 Elite NPU, 20 steps.</string>
     <string name="qwen_image_2_1_uc_q5_description">Uncensored higher-quality Q5_K_M DiT (~11.9GB package) with Qwen3-VL-8B, needs SD8 Elite NPU, 20 steps.</string>

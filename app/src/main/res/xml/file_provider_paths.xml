@@ -10,6 +10,11 @@
     <external-path
         name="public_diagnostics"
         path="NightmareRoad-ET/" />
+    <!-- Civitai downloads land in Download/LocalDream (or the user's chosen
+         LoRA folder) and must be openable via FileProvider. -->
+    <external-path
+        name="public_downloads"
+        path="Download/" />
     <!-- Internal-storage fallback when All-files-access is not granted:
          filesDir/NightmareRoad-ET/temp_downloads (covered by files_root). -->
     <files-path
