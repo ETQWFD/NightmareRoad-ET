@@ -19,6 +19,17 @@ object DitEngine {
     // the numeric part also admits newer SM-series chips without maintaining a
     // hard-coded allowlist; suffixes such as SM8750P naturally map to 8750.
     private const val FIRST_SUPPORTED_PART_NUMBER = 8750
+    // Anima is a 2B transformer + 0.6B Qwen3 encoder, not the 6B/8B FP8
+    // monsters. Its Q8/safetensors path was validated from Snapdragon 8 Gen 2
+    // (SM8550, Hexagon V73) upward; TurnipDream exposes the same floor.
+    private const val FIRST_ANIMA_PART_NUMBER = 8550
+
+    private fun partNumber(): Int? =
+        // Use the central detector: it also maps Qualcomm board codenames
+        // (kalama/pineapple/sun) when Build.SOC_MODEL is blank, which is
+        // common on Honor/OPPO ROMs. Reading only SOC_MODEL made those devices
+        // see "unsupported" even though DeviceCapabilities could identify them.
+        io.github.xororz.localdream.utils.DeviceCapabilities.snapdragonPart()
 
     fun isSupportedDevice(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
@@ -28,10 +39,21 @@ object DitEngine {
         if (!hasArm64) return false
         // et.245：不直接引用 Build.SOC_MODEL（API 31+ 字段，低版本引用即
         // NoSuchFieldError），统一走 DeviceCapabilities 的反射安全读取。
-        val soc = io.github.xororz.localdream.utils.DeviceCapabilities.socModel().uppercase()
-        if (!soc.startsWith("SM")) return false
-        val partNumber = soc.dropWhile { !it.isDigit() }.takeWhile { it.isDigit() }.toIntOrNull()
-        return partNumber != null && partNumber >= FIRST_SUPPORTED_PART_NUMBER
+        val partNumber = partNumber() ?: return false
+        return partNumber >= FIRST_SUPPORTED_PART_NUMBER
+    }
+
+    /**
+     * Anima has its own lower floor: SM8550 (8 Gen 2) and newer. Keeping this
+     * separate means adding the anime model does not silently unlock the
+     * 6B/8B FP8 packages on phones that cannot hold them.
+     */
+    fun isAnimaSupportedDevice(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val hasArm64 = Build.SUPPORTED_ABIS?.any { it == "arm64-v8a" } == true
+        if (!hasArm64) return false
+        val partNumber = partNumber() ?: return false
+        return partNumber >= FIRST_ANIMA_PART_NUMBER
     }
 
     /** Directory holding the engine, i.e. the app's native library directory. */

@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -713,7 +714,10 @@ class ModelDownloadService : Service() {
         packageOffset: Long,
         packageTotal: Long,
     ): Boolean = withContext(Dispatchers.IO) {
-        val parts = 4
+        // 6 lanes for multi-GB transformers: domestic mirrors often cap a
+        // single TLS stream at 0.5–1 MB/s, so four lanes still meant an hour
+        // for a 4 GB Anima file. Small files keep 4 to avoid connection churn.
+        val parts = if (total >= 1536L * 1024 * 1024) 6 else 4
         val chunk = (total + parts - 1) / parts
         val segFiles = (0 until parts).map { File(destFile.absolutePath + ".seg$it") }
         val done = AtomicLong(0L)
@@ -742,26 +746,47 @@ class ModelDownloadService : Service() {
                     val start = i.toLong() * chunk
                     val end = minOf(total - 1, start + chunk - 1)
                     if (start > end) return@async true
-                    val req = Request.Builder().url(url).header("Range", "bytes=$start-$end").build()
-                    client.newCall(req).execute().use { r ->
-                        if (r.code != 206) return@use false
-                        val body = r.body ?: return@use false
-                        var got = 0L
-                        java.io.BufferedInputStream(body.byteStream()).use { input ->
-                            java.io.BufferedOutputStream(FileOutputStream(segFiles[i])).use { out ->
-                                val buf = ByteArray(256 * 1024)
-                                while (true) {
-                                    val n = input.read(buf)
-                                    if (n <= 0) break
-                                    out.write(buf, 0, n)
-                                    got += n
-                                    done.addAndGet(n.toLong())
-                                    report()
+                    val expected = end - start + 1
+                    // A single dropped segment used to throw away the whole
+                    // multi-GB partial. Retry that segment twice (fresh file,
+                    // same byte range) before giving up on segmentation.
+                    repeat(2) { tryNo ->
+                        if (tryNo > 0) delay(400L * tryNo)
+                        val ok = runCatching {
+                            val req = Request.Builder().url(url)
+                                .header("Range", "bytes=$start-$end")
+                                .header("Accept-Encoding", "identity")
+                                .header("User-Agent", "NightmareRoad-ET/download-segment")
+                                .build()
+                            client.newCall(req).execute().use { r ->
+                                if (r.code != 206) return@use false
+                                val body = r.body ?: return@use false
+                                var got = 0L
+                                java.io.BufferedInputStream(body.byteStream()).use { input ->
+                                    java.io.FileOutputStream(segFiles[i], false).use { raw ->
+                                        java.io.BufferedOutputStream(raw, 512 * 1024).use { out ->
+                                            val buf = ByteArray(512 * 1024)
+                                            while (true) {
+                                                val n = input.read(buf)
+                                                if (n <= 0) break
+                                                out.write(buf, 0, n)
+                                                got += n
+                                                done.addAndGet(n.toLong())
+                                                report()
+                                            }
+                                        }
+                                    }
                                 }
+                                got == expected
                             }
-                        }
-                        got == (end - start + 1)
+                        }.getOrDefault(false)
+                        if (ok) return@async true
+                        // Bytes from a failed attempt must not remain counted
+                        // in `done`; the UI would show >100%. Subtract them.
+                        val stale = runCatching { segFiles[i].length() }.getOrDefault(0L)
+                        if (stale > 0L) done.addAndGet(-stale)
                     }
+                    false
                 }
             }.awaitAll().all { it }
         } catch (e: CancellationException) {
@@ -864,6 +889,8 @@ class ModelDownloadService : Service() {
             var ok = false
             while (!ok && restartBudget >= 0) {
                 val requestBuilder = Request.Builder().url(candidate)
+                    .header("Accept-Encoding", "identity")
+                    .header("User-Agent", "NightmareRoad-ET/download")
                 // Exact range [have, total-1]; never open-ended.
                 if (total > 0L && have in 1L until total) {
                     requestBuilder.header("Range", "bytes=$have-${total - 1}")

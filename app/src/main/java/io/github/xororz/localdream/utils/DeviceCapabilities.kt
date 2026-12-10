@@ -339,6 +339,19 @@ object DeviceCapabilities {
         return (snapdragonPart() ?: 0) >= 8750
     }
 
+    /**
+     * Anima DiT is the small 2B transformer (plus a 0.6B Qwen3 encoder), so it
+     * has a lower floor than the 6B/8B FP8 packages: Snapdragon 8 Gen 2
+     * (SM8550 / Hexagon V73) and newer, matching TurnipDream's published
+     * compatibility range. Memory/storage are still enforced per model.
+     */
+    fun canRunAnimaDit(): Boolean {
+        if (!is64Bit()) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        if (socInfo.vendor != SocVendor.QUALCOMM) return false
+        return (snapdragonPart() ?: 0) >= 8550
+    }
+
     /** SDXL over QNN NPU: arm64 and an allowlisted recent Snapdragon. */
     fun canRunSdxlNpu(): Boolean {
         if (!is64Bit()) return false
@@ -478,6 +491,7 @@ object DeviceCapabilities {
         isSdxl: Boolean,
         ramRequiredBytes: Long,
         storageRequiredBytes: Long,
+        isAnimaDit: Boolean = false,
     ): String? {
         if (!is64Bit()) return REASON_ABI
         if (isDit || isSdxl) {
@@ -486,7 +500,8 @@ object DeviceCapabilities {
             // (QNN). Give Kirin/MediaTek/Exynos users a precise vendor message
             // instead of a generic "model too new" one.
             if (socInfo.vendor != SocVendor.QUALCOMM) return REASON_NPU_VENDOR
-            if (isDit && !canRunDit()) return REASON_NPU_DIT
+            if (isDit && isAnimaDit && !canRunAnimaDit()) return REASON_NPU_ANIMA
+            if (isDit && !isAnimaDit && !canRunDit()) return REASON_NPU_DIT
             if (isSdxl && !canRunSdxlNpu()) return REASON_NPU_SDXL
         }
         // DiT + 8B 文本编码器实际要吃 12GB 以上；只看 total 会放过 12GB 机器，
@@ -507,6 +522,7 @@ object DeviceCapabilities {
     const val REASON_ABI = "abi"
     const val REASON_ANDROID = "android"
     const val REASON_NPU_DIT = "npu_dit"
+    const val REASON_NPU_ANIMA = "npu_anima"
     const val REASON_NPU_SDXL = "npu_sdxl"
     const val REASON_NPU_VENDOR = "npu_vendor"
     const val REASON_RAM = "ram"

@@ -665,16 +665,30 @@ object GalleryClient {
         last
     }
 
-    private fun makeThumb(png: ByteArray): ByteArray? = runCatching {
+    private fun makeThumb(png: ByteArray, maxEdge: Int = 768): ByteArray? = runCatching {
         val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
         var sample = 1
-        while (bounds.outWidth / sample > 768 || bounds.outHeight / sample > 768) sample *= 2
+        while (bounds.outWidth / (sample * 2) >= maxEdge &&
+            bounds.outHeight / (sample * 2) >= maxEdge
+        ) sample *= 2
         val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
-        val bmp = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size, opts)
+        val decoded = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size, opts)
             ?: return@runCatching null
+        val longest = maxOf(decoded.width, decoded.height)
+        val bmp = if (longest <= maxEdge) {
+            decoded
+        } else {
+            val scale = maxEdge.toFloat() / longest
+            val w = (decoded.width * scale).toInt().coerceAtLeast(1)
+            val h = (decoded.height * scale).toInt().coerceAtLeast(1)
+            android.graphics.Bitmap.createScaledBitmap(decoded, w, h, true).also {
+                if (it !== decoded) decoded.recycle()
+            }
+        }
         val out = java.io.ByteArrayOutputStream()
-        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out)
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, if (maxEdge <= 320) 82 else 85, out)
         bmp.recycle()
         out.toByteArray()
     }.getOrNull()
@@ -732,7 +746,10 @@ object GalleryClient {
                 val jpeg = makeThumb(pngBytes)
                 if (jpeg != null) {
                     val b64 = Base64.getEncoder().encodeToString(jpeg)
-                    // thumb2 = 768px 清晰版；thumb 保留给旧客户端。
+                    // thumb2 = 768px 清晰版；thumb = 256px 网格图（约 15KB）。
+                    // Earlier both used the 768 image, so a 3x3 grid pulled
+                    // ~1MB before painting; on a weak link that looked like
+                    // "community images load extremely slowly".
                     putWithProgress(
                         "$API/thumb2/$dir/pic_$id.jpg",
                         JSONObject().put("message", "thumb2 $id").put("content", b64)
@@ -740,9 +757,12 @@ object GalleryClient {
                         token,
                         null,
                     )
+                    val small = makeThumb(pngBytes, 256)
+                    val small64 = Base64.getEncoder()
+                        .encodeToString(small ?: jpeg)
                     putWithProgress(
                         "$API/thumb/$dir/pic_$id.jpg",
-                        JSONObject().put("message", "thumb $id").put("content", b64)
+                        JSONObject().put("message", "thumb $id").put("content", small64)
                             .toString().toByteArray(),
                         token,
                         null,
@@ -1158,7 +1178,7 @@ object GalleryClient {
         put("png/$dir/pic_$id.png", png, "mirror png $dir/$id")
         put("png/$dir/pic_$id.meta.json", meta.toByteArray(), "mirror meta $dir/$id")
         runCatching {
-            val jpeg = makeThumb(png)
+            val jpeg = makeThumb(png, 256)
             if (jpeg != null) put("thumb/$dir/pic_$id.jpg", jpeg, "mirror thumb $dir/$id")
         }
     }

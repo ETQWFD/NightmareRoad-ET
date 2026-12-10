@@ -194,12 +194,12 @@ fun GalleryScreen(navController: NavController) {
     LaunchedEffect(items) {
         if (items.isEmpty()) return@LaunchedEffect
         val loader = coil.Coil.imageLoader(ctx)
-        items.take(9).forEach { g ->
+        items.take(18).forEach { g ->
             val u = g.gridThumbUrls.firstOrNull() ?: return@forEach
             loader.enqueue(
                 coil.request.ImageRequest.Builder(ctx)
                     .data(u)
-                    .size(480, 480)
+                    .size(360, 360)
                     .bitmapConfig(android.graphics.Bitmap.Config.ARGB_8888)
                     .diskCachePolicy(coil.request.CachePolicy.ENABLED)
                     .networkCachePolicy(coil.request.CachePolicy.ENABLED)
@@ -553,8 +553,12 @@ fun GalleryScreen(navController: NavController) {
                                 contentDescription = g.name,
                                 modifier = Modifier.aspectRatio(1f).fillMaxWidth(),
                                 contentScale = ContentScale.Crop,
-                                decodeSize = 480,
-                                rgb565 = false,
+                                // 120dp tile at 3x ≈ 360px. Decoding 480 ARGB
+                                // wastes ~2MB per screen and made scrolling
+                                // stutter; RGB565 halves it with no visible
+                                // difference at thumbnail size.
+                                decodeSize = 360,
+                                rgb565 = true,
                             )
                             Text(g.author, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             Text("额度 ${g.price}", style = MaterialTheme.typography.labelSmall)

@@ -153,6 +153,7 @@ data class Model(
     val storageRequiredBytes: Long = 0L,
 ) {
     val isDit: Boolean get() = ditKind.isNotEmpty()
+    val isAnimaDit: Boolean get() = ditKind == "anima"
 
     // Per-field priority: code defaults > config.json > global defaults.
     // et.131追加3: for SDXL models that don't ship their own steps/cfg in
@@ -184,7 +185,7 @@ data class Model(
     // Backend --type value; each type implies the full model file layout.
     val backendType: String
         get() = when {
-            isDit -> ditKind
+            isDit -> if (ditKind == "anima") "animadit" else ditKind
             isAnima -> "anima"
             isSdxl -> if (runOnCpu) "sdxlmnn" else "sdxl"
             runOnCpu -> "sd15cpu"
@@ -375,6 +376,21 @@ data class Model(
                 "qwen_image_2.1_vae_bf16.safetensors|vae.safetensors",
         )
 
+        // Anima 2B Turbo 1.1 on the ordinary DiT engine (not the older split
+        // QNN package). The transformer is the only large download: its
+        // Qwen3-0.6B text encoder and Qwen-Image VAE are shared by every
+        // imported Anima checkpoint, so custom imports copy these three files
+        // instead of downloading them again.
+        val ANIMA_TURBO_PACKAGE_FILES = listOf(
+            "circlestone-labs/Anima/resolve/main/split_files/diffusion_models/" +
+                "anima-turbo-v1.1.safetensors|dit.safetensors",
+            "circlestone-labs/Anima/resolve/main/split_files/text_encoders/" +
+                "qwen_3_06b_base.safetensors|llm.safetensors",
+            "circlestone-labs/Anima/resolve/main/split_files/vae/" +
+                "qwen_image_vae.safetensors|vae.safetensors",
+            "Qwen/Qwen3-0.6B/resolve/main/tokenizer.json|tokenizer.json",
+        )
+
         // Uncensored (UC) Q4_0 build of the same DiT; the text encoder, vision
         // projector, tokenizer and VAE are identical to the stock package, only
         // dit.gguf changes. Same native "qwen21" pipeline handles it.
@@ -540,6 +556,7 @@ data class Model(
         }
 
         private fun markerFileName(ditKind: String): String = when (ditKind) {
+            "anima" -> "ANIMA_DIT"
             "zimage" -> "ZIMAGE"
             "klein" -> "KLEIN"
             "qwen21" -> "QWEN_IMAGE_2_1"
@@ -807,18 +824,27 @@ class ModelRepository private constructor(private val context: Context) {
                 val npuCustomFile = File(dir, "npucustom")
                 val sdxlFile = File(dir, "SDXL")
                 val animaFile = File(dir, "ANIMA")
+                val animaDitFile = File(dir, "ANIMA_DIT")
                 val zImageFile = File(dir, "ZIMAGE")
                 val kleinFile = File(dir, "KLEIN")
                 val qwenImage21File = File(dir, "QWEN_IMAGE_2_1")
 
                 when {
-                    zImageFile.exists() && DitEngine.isSupportedDevice() ->
+                    // Imported DiT checkpoints are listed even when the stock
+                    // gate would reject this SoC: the model page shows the
+                    // precise lock reason, and the settings "unlock" switch can
+                    // deliberately bypass it for experiments. Hiding them made
+                    // an imported model look as if the import had failed.
+                    animaDitFile.exists() ->
+                        customModels.add(createCustomModel(dir, isNpu = true, ditKind = "anima"))
+
+                    zImageFile.exists() ->
                         customModels.add(createCustomModel(dir, isNpu = true, ditKind = "zimage"))
 
-                    kleinFile.exists() && DitEngine.isSupportedDevice() ->
+                    kleinFile.exists() ->
                         customModels.add(createCustomModel(dir, isNpu = true, ditKind = "klein"))
 
-                    qwenImage21File.exists() && DitEngine.isSupportedDevice() ->
+                    qwenImage21File.exists() ->
                         customModels.add(createCustomModel(dir, isNpu = true, ditKind = "qwen21"))
 
                     animaFile.exists() ->
@@ -894,6 +920,12 @@ class ModelRepository private constructor(private val context: Context) {
         ditKind: String = "",
     ): Model {
         val modelId = modelDir.name
+        // A DiT import writes the user's display name next to the weights;
+        // the directory stays a safe ASCII id so shell/native paths never
+        // contain spaces or CJK.
+        val displayName = runCatching {
+            File(modelDir, "name.txt").takeIf { it.isFile }?.readText()?.trim()
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: modelId
         // Imported models have no code-level defaults: config.json (if
         // bundled in the zip) wins, the generic placeholder prompts below
         // only fill what it leaves unset.
@@ -905,10 +937,10 @@ class ModelRepository private constructor(private val context: Context) {
 
         return Model(
             id = modelId,
-            name = modelId,
+            name = displayName,
             description = context.getString(R.string.custom_model),
             baseUrl = "",
-            generationSize = if (isSdxl || isAnima) 1024 else 512,
+            generationSize = if (isSdxl || isAnima || ditKind.isNotEmpty()) 1024 else 512,
             approximateSize = "Custom",
             isDownloaded = true,
             configDefaults = config.withFallback(placeholders),
@@ -933,6 +965,7 @@ class ModelRepository private constructor(private val context: Context) {
             add(createQwenImage21UcModel())
             add(createQwenImage21Q3Model())
             add(createQwenImage21UcQ5Model())
+            add(createAnimaTurboModel())
             add(createIllustriousV16Model())
             add(createIllustriousV16Dmd2Model())
             add(createCyberRealisticV10Model())
@@ -1033,6 +1066,45 @@ class ModelRepository private constructor(private val context: Context) {
     private fun applyConfigDefaults(model: Model): Model {
         val config = ModelConfig.read(File(Model.getModelsDir(context), model.id)) ?: return model
         return model.copy(configDefaults = config.withFallback(model.configDefaults))
+    }
+
+    // Anima 2B Turbo 1.1, the anime-focused DiT that TurnipDream exposes on
+    // 8 Gen 2 and newer. Its transformer is a single safetensors file; the
+    // Qwen3-0.6B encoder and Qwen-Image VAE are shared support files.
+    private fun createAnimaTurboModel(): Model {
+        val id = "anima_turbo_1_1"
+        return Model(
+            id = id,
+            name = "Anima Turbo 1.1",
+            description = context.getString(R.string.anima_turbo_description),
+            baseUrl = baseUrl,
+            packageFiles = Model.ANIMA_TURBO_PACKAGE_FILES,
+            generationSize = 1024,
+            approximateSize = "5.7GB",
+            isDownloaded = Model.isDitPackageDownloaded(
+                context,
+                id,
+                "anima",
+                Model.ANIMA_TURBO_PACKAGE_FILES,
+            ),
+            codeDefaults = ModelConfig(
+                prompt = "masterpiece, best quality, 1girl, solo, " +
+                    "detailed eyes, cinematic lighting, ",
+                negativePrompt = "lowres, bad anatomy, bad hands, " +
+                    "extra fingers, worst quality, jpeg artifacts, watermark",
+                steps = 8f,
+                cfg = 1f,
+                scheduler = "euler",
+                denoiseStrength = 1f,
+            ),
+            runOnCpu = false,
+            ditKind = "anima",
+            // 4.18 GB transformer + 1.19 GB Qwen3 encoder + 0.25 GB VAE.
+            // 8GB devices can run this with params_backend=disk; requiring
+            // 12GB locked out exactly the 8 Gen 2 phones TurnipDream targets.
+            ramRequiredBytes = 8L * 1024 * 1024 * 1024,
+            storageRequiredBytes = 5_900_000_000L,
+        )
     }
 
     // DiT packages are fetched file-by-file because they are too large to

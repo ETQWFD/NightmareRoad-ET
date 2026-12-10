@@ -133,7 +133,8 @@ class BackendService : Service() {
 
         // --type values served by the downloadable DiT engine.
         fun isDitBackend(backendType: String): Boolean = backendType == "zimage" ||
-            backendType == "klein" || backendType == "qwen21"
+            backendType == "klein" || backendType == "qwen21" ||
+            backendType == "animadit"
 
         // One reused dir, stamped with the SDK it holds. Per-file copying only
         // refreshes libs whose size changed, so an SDK bump would otherwise
@@ -625,28 +626,41 @@ class BackendService : Service() {
         // 2026-11：DiT（Z-Image / FLUX.2 / Qwen Image）只有 arm64 + 8 Elite
         // （SM8750+）能跑。之前没在这里拦，天玑/8 Gen 2/8 Gen 3 点生成会直接
         // exec 进去、native 引擎 SIGABRT，看起来就是“每次生成都崩溃”。
-        if (isDitBackend(backendType) &&
-            !io.github.xororz.localdream.utils.DeviceCapabilities.canRunDit()
-        ) {
-            val soc = io.github.xororz.localdream.utils.DeviceCapabilities.socInfo
-            updateState(
-                BackendState.Error(
-                    "当前设备无法运行 DiT 大模型：检测到 " +
-                        io.github.xororz.localdream.utils.DeviceCapabilities.vendorLabel() +
-                        "（" + soc.raw.take(48) + "）。Z-Image / FLUX.2 / Qwen Image " +
-                        "需要骁龙 8 Elite（SM8750）及以上的 Hexagon NPU，且整机内存 ≥16GB；" +
-                        "天玑、麒麟、Exynos 没有 Hexagon，8 Gen 2/3 也不在支持列表。" +
-                        "请改用 CPU Models 里的 SD1.5 模型。",
-                    modelId,
-                ),
-            )
-            return false
+        val unlockModelLimit = getSharedPreferences("app_prefs", MODE_PRIVATE)
+            .getBoolean("unlock_model_limit", false)
+        if (isDitBackend(backendType) && !unlockModelLimit) {
+            val animaDit = backendType == "animadit"
+            val supported = if (animaDit) {
+                io.github.xororz.localdream.utils.DeviceCapabilities.canRunAnimaDit()
+            } else {
+                io.github.xororz.localdream.utils.DeviceCapabilities.canRunDit()
+            }
+            if (!supported) {
+                val soc = io.github.xororz.localdream.utils.DeviceCapabilities.socInfo
+                val requirement = if (animaDit) {
+                    "Anima DiT 需要骁龙 8 Gen2（SM8550）及以上的 Hexagon NPU"
+                } else {
+                    "Z-Image / FLUX.2 / Qwen Image 需要骁龙 8 至尊版（SM8750）及以上的 Hexagon NPU"
+                }
+                updateState(
+                    BackendState.Error(
+                        "当前设备无法运行 DiT 大模型：检测到 " +
+                            io.github.xororz.localdream.utils.DeviceCapabilities.vendorLabel() +
+                            "（" + soc.raw.take(48) + "）。" + requirement +
+                            "，且必须是 64 位、Android 12+、整机内存达标的设备；" +
+                            "天玑、麒麟、Exynos 没有 Hexagon，不能用这条后端。" +
+                            "请改用 CPU Models 里的 SD1.5 模型。",
+                        modelId,
+                    ),
+                )
+                return false
+            }
         }
 
         // et.189: SDXL / QNN-only packages crash the native engine on non-Qualcomm
         // devices (MediaTek/Exynos) or devices below SM8650 - the app then just
         // "闪退". Refuse to exec them instead of letting the engine die.
-        if (backendType == "sdxl" &&
+        if (backendType == "sdxl" && !unlockModelLimit &&
             !io.github.xororz.localdream.utils.DeviceCapabilities.canRunSdxlNpu()
         ) {
             updateState(BackendState.Error(

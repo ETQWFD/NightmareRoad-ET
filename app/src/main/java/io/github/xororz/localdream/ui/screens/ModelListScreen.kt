@@ -409,6 +409,7 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
     var showApiServerDialog by remember { mutableStateOf(false) }
     var showBgmDialog by remember { mutableStateOf(false) }
     var showCustomNpuModelDialog by remember { mutableStateOf(false) }
+    var showDitImportDialog by remember { mutableStateOf(false) }
     var isConverting by remember { mutableStateOf(false) }
     var conversionProgress by remember { mutableStateOf("") }
     var extractByteProgress by remember { mutableStateOf<ExtractByteProgress?>(null) }
@@ -1197,6 +1198,18 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
         )
     }
 
+    if (showDitImportDialog) {
+        DitImportDialog(
+            onDismiss = { showDitImportDialog = false },
+            onImported = {
+                scope.launch {
+                    modelRepository.refreshAllModels()
+                    snackbarHostState.showSnackbar("DiT 模型已导入，可直接生成")
+                }
+            },
+        )
+    }
+
     if (showCustomNpuModelDialog) {
         CustomNpuModelDialog(
             context,
@@ -1933,6 +1946,17 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                                 label = stringResource(R.string.add_custom_npu_model),
                                 accent = true,
                                 onClick = { showCustomNpuModelDialog = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+
+                    if (page == 2 && !remoteActive) {
+                        item {
+                            AddModelOutlinedCard(
+                                label = "导入 DiT 权重（safetensors / GGUF）",
+                                accent = true,
+                                onClick = { showDitImportDialog = true },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -3564,6 +3588,8 @@ private fun gateReasonText(
         stringResource(R.string.gate_android)
     io.github.xororz.localdream.utils.DeviceCapabilities.REASON_NPU_DIT ->
         stringResource(R.string.gate_npu_dit)
+    io.github.xororz.localdream.utils.DeviceCapabilities.REASON_NPU_ANIMA ->
+        stringResource(R.string.gate_npu_anima)
     io.github.xororz.localdream.utils.DeviceCapabilities.REASON_NPU_SDXL ->
         stringResource(R.string.gate_npu_sdxl)
     io.github.xororz.localdream.utils.DeviceCapabilities.REASON_NPU_VENDOR ->
@@ -3599,6 +3625,7 @@ private fun gateOf(context: Context, model: Model): String? {
         isSdxl = model.isSdxl && !model.runOnCpu,
         ramRequiredBytes = model.ramRequiredBytes,
         storageRequiredBytes = model.storageRequiredBytes,
+        isAnimaDit = model.isAnimaDit,
     )
 }
 

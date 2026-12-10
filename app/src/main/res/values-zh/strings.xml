@@ -109,6 +109,7 @@
     <string name="gate_abi">未解锁：这是 64 位高性能模型，32 位手机无法加载其引擎。请到 64 位手机上使用即可解锁下载；本 32 位手机仍可正常使用列表里的 SD1.5 模型。</string>
     <string name="gate_android">需要 Android 12 及以上系统。</string>
     <string name="gate_npu_dit">需要骁龙 8 至尊版（SM8750）及以上 NPU、64 位、Android 12+。</string>
+    <string name="gate_npu_anima">需要骁龙 8 Gen2（SM8550）及以上 NPU、64 位、Android 12+。</string>
     <string name="gate_npu_sdxl">需要骁龙 8 Gen3（SM8650）及以上 NPU。</string>
     <string name="gate_npu_vendor">该模型的 NPU 加速仅支持高通骁龙 NPU；本机检测到 %1$s 芯片，无法调用其 NPU（即使是高配/Android 16 也是如此，属硬件差异，非软件问题）。请改用 SD1.5 模型，并可在“高级设置”里开启 GPU(OpenCL) 或用 CPU 出图。</string>
     <string name="gate_ram">运行内存不足：约需 %1$s，本机总内存 %2$s。</string>
@@ -576,6 +577,7 @@
     <string name="failed_to_start_backend">启动后端失败: %s</string>
     <string name="dit_engine_missing">DiT 引擎未安装</string>
     <string name="z_image_turbo_description">6B DiT，8 步。</string>
+    <string name="anima_turbo_description">2B 动漫 DiT，8 步，骁龙 8 Gen2 及以上。</string>
     <string name="flux2_klein_description">4B DiT，4 步。</string>
     <string name="qwen_image_2_1_description">Q4_0 DiT + Qwen3-VL-8B，20 步。</string>
     <string name="qwen_image_2_1_uc_description">无审查(UC) Q4_0 DiT + Qwen3-VL-8B，20 步。</string>

@@ -1,12 +1,12 @@
 {
-  "versionCode": 344,
-  "versionName": "4.0.2-et.269",
-  "title": "Nightmare Road-ET et.269（344）：社区加载提速 + 授权后保存修复 + 官网预览图撤换",
-  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v344-et.269/NightmareRoad-ET.apk",
-  "size": 165823888,
-  "sha256": "06ae339778afaa082b1d9bd8aa838747a0bd12e918ced0ac73ffdc5e3b0a558c",
-  "releaseNotes": "最新版本 et.269（344）\n\n本次更新：\n1) 图片社区加载提速：进入社区先显示上次成功加载的本地列表，不再白屏等网络；网格优先 256px 小缩略图（约 16KB），768px 图只作兜底；镜像改为先发最快节点、250ms 无响应才错峰切下一路，并记录本次会话实测最快的节点，后续图片优先走它；首屏预取 9 张，索引与统计等待预算缩短。\n2) 修复“已授权但保存/生成不可用”：保存图片走完整的 MediaStore IS_PENDING 流程，插入、写入、收尾任一步失败都会自动回退到应用可写目录，不再只弹“请检查存储权限”；存储判断改为真实写入探测，不再只信系统显示的“已授权”。取消每次启动强制跳“所有文件访问”设置页，避免部分华为/ColorOS 机型授权后仍被判定不可用。\n3) 邮箱登录保持独立入口：邮箱注册/登录/头像/昵称/退出集中在“邮箱登录 / 注册”；GitHub/Gitee 私人令牌与一键授权放在单独的“云备份登录”，令牌输入框有键盘避让和滚动，不会再被邮箱表单挤住。\n4) 官网桌面预览图已更换为安全的模型页截图，旧的含社区缩略图预览已从当前站点撤下；手机版官网、更新清单同步到 344。\n5) 版本 4.0.2-et.269 / versionCode 344；覆盖安装，模型、账号、收藏不受影响。\n\n说明：Z-Image / FLUX.2 / Qwen Image 仍需要 arm64 + 骁龙 8 Elite 级 Hexagon NPU 与大内存；32 位或非骁龙设备可以下载留档，但不能本机运行，这是硬件限制，不是存储授权问题。\n\n构建校验：debug 编译、单元测试、release 打包、签名、ABI、versionCode/versionName 均已核对。",
-  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v344-et.269/NightmareRoad-ET.apk",
+  "versionCode": 345,
+  "versionName": "4.0.3-et.271",
+  "title": "Nightmare Road-ET et.271（345）：Anima Turbo 下载/导入 + 社区缩略图全面提速 + 登录整理",
+  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v345-et.271/NightmareRoad-ET.apk",
+  "size": 165896264,
+  "sha256": "993e4d2330a5828908334b52b5a9eaeea1e2c2e557c44123ffcbbf665a5be005",
+  "releaseNotes": "最新版本 et.271（345）\n\n本次更新：\n1) 新增 Anima Turbo 1.1（DiT）：面向骁龙 8 Gen 2 及以上（SM8550+、8GB 内存、约 5.9GB 存储）开放；下载由 6 条连接分段拉取，支持 Range 断点续传、.part 续传、失败回退，HuggingFace / hf-mirror / ModelScope 三源自动切换，不再卡 0% 或下到一半失败。\n2) 新增“导入 DiT 权重”：模型页 DiT 标签可直接导入任意 .safetensors / .gguf，自动识别 Anima / Z-Image / FLUX.2 Klein / Qwen Image 家族，复用已下载的文本编码器、VAE、tokenizer，不再重复下 5GB；文件头校验不过会清理残留。\n3) 修复新增模型“能看不能下 / 下完不能跑”：Z-Image、FLUX.2、Qwen Image、Anima 的下载门槛与运行门槛分开判断；下载不再被芯片判断提前拦截，运行前再按机型给出明确原因；设置里的“解锁模型限制”现在对 DiT / SDXL 真正生效。\n4) 图片社区提速：历史 46 张缩略图全部重压为 256px（约 14–20KB，原来 768px 约 100KB），补起 4 张缺失缩略图；网格解码降到 360px、RGB565，首屏预取 18 张；镜像仍按最快节点优先、250ms 错峰切换，弱网不再一张图转半天。\n5) 登录整理：邮箱注册 / 登录 / 头像 / 昵称 / 退出全部集中在“邮箱登录 / 注册”；GitHub / Gitee 私人令牌放在“云备份登录”，令牌框支持显示/隐藏、从剪贴板粘贴、清空，键盘弹出不会被表单挤住。\n6) 修复“已授权仍不能生成/保存”：保存走 MediaStore IS_PENDING，失败自动回退应用目录；存储判断改为真实写入探测，不再只信系统开关。\n7) 官网 Hero 增加 Harness 风格动态网络与旋转光环，手机端同样可见；桌面预览图继续使用隐藏社区缩略图的安全版本。\n8) 版本 4.0.3-et.271 / versionCode 345；覆盖安装，模型、账号、收藏不受影响。\n\n说明：Z-Image / FLUX.2 / Qwen Image 仍需要 arm64 + 骁龙 8 Elite 级 Hexagon NPU 与大内存；Anima 面向 SM8550+ / 8GB 内存。低于门槛的机型可以下载留档，但不能本机运行，这是硬件限制，不是存储授权问题。\n\n构建校验：release 编译通过，签名证书与旧版一致，versionCode/versionName 已核对。",
+  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v345-et.271/NightmareRoad-ET.apk",
   "force": false,
   "mustUpdate": false
 }
