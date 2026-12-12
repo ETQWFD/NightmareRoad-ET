@@ -369,7 +369,7 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
     fun requestUnhide(key: String) {
         pendingUnhide = key
         val km = context.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
-        val intent = km.createConfirmDeviceCredentialIntent("验证手机密码", "验证后重新显示社区入口")
+        val intent = km.createConfirmDeviceCredentialIntent("验证手机密码", "验证后重新显示入口")
         if (intent != null) {
             credentialLauncher.launch(intent)
         } else {

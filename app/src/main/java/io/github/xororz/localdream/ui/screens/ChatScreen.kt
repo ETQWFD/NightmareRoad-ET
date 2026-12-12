@@ -693,7 +693,7 @@ fun ChatScreen(onBack: () -> Unit) {
                                                     if (bytes == null) {
                                                         android.widget.Toast.makeText(ctx, "解密失败", android.widget.Toast.LENGTH_LONG).show()
                                                     } else {
-                                                        android.widget.Toast.makeText(ctx, "解密成功，${bytes.size} 字节（保存入口在图片社区悬赏页）", android.widget.Toast.LENGTH_LONG).show()
+                                                        android.widget.Toast.makeText(ctx, "解密成功，${bytes.size} 字节", android.widget.Toast.LENGTH_LONG).show()
                                                     }
                                                 }
                                             }) { Text("预览") }
@@ -908,7 +908,7 @@ fun ChatScreen(onBack: () -> Unit) {
                     Column {
                         Text("公共聊天")
                         Text(
-                            "所有人可见 · 请遵守社区公约",
+                            "所有人可见 · 请遵守聊天公约",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
