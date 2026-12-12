@@ -1,6 +1,6 @@
 {
-  "versionCode": 10,
-  "version": "4.0.3",
-  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/desktop-v4.0.3/NIGTM-Desktop-4.0.3-Portable.zip",
-  "notes": "NIGTM 桌面版 4.0.3：主界面改为「模型 / 生成 / 设置」三页，移除图片社区页与相关设置；保留本地模型下载、生成、输出目录与 CPU 线程设置。便携版解压后运行 NIGTM.exe，已内置 JRE 21 与 CPU 推理引擎。"
+  "versionCode": 11,
+  "version": "4.0.4",
+  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/desktop-v4.0.4/NIGTM-Desktop-4.0.4-Portable.zip",
+  "notes": "NIGTM 桌面版 4.0.4：恢复「模型 / 生成 / 社区 / 设置」四页，图片社区支持缩略图懒加载、本地缓存、模糊保护与原图查看；保留模型下载、生成、输出目录与 CPU 线程设置。便携版解压后运行 NIGTM.exe，已内置 JRE 21 与 CPU 推理引擎。"
 }

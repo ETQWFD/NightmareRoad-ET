@@ -55,7 +55,7 @@ object Profile {
                 arr.optJSONObject(i)?.optString("author")?.takeIf { it.isNotBlank() }
             }
         } ?: emptyList()
-        val g = authors("https://api.github.com/repos/ETQWFD/NightmareRoad-ET-Gallery/contents/png/index.json")
+        val g = authors("https://api.github.com/repos/ETQWFD/NightmareRoad-ET/contents/gallery/png/index.json")
         val c = authors("https://api.github.com/repos/ETQWFD/NightmareRoad-ET-Chat/contents/messages.json")
         return (g + c).any { it == n }
     }

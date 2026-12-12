@@ -68,7 +68,7 @@ public final class App {
 
     private static void shoot(MainWindow win, File dir) {
         dir.mkdirs();
-        String[] names = {"home", "generate", "settings"};
+        String[] names = {"home", "generate", "gallery", "settings"};
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
             try {

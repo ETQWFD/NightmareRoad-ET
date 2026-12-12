@@ -19,12 +19,7 @@ public final class GalleryClient {
         public String stem() { return name.replaceAll("\\.png$", ""); }
     }
 
-    private static final String[] OLD = {
-            "https://gh-proxy.com/https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET-Gallery/main",
-            "https://ghfast.top/https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET-Gallery/main",
-            "https://cdn.jsdelivr.net/gh/ETQWFD/NightmareRoad-ET-Gallery@main",
-            "https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET-Gallery/main",
-    };
+    // 2026-12：统一只读主仓库 gallery/（审核版），旧社区仓库已清空，不再发空请求。
     private static final String[] NEW = {
             "https://gh-proxy.com/https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET/main/gallery",
             "https://ghfast.top/https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET/main/gallery",
@@ -92,16 +87,14 @@ public final class GalleryClient {
 
     private static List<String> urlsFor(String rel) {
         List<String> l = new ArrayList<>();
-        for (String b : OLD) l.add(b + "/" + rel);
         for (String b : NEW) l.add(b + "/" + rel);
         return l;
     }
 
     private static List<String> thumbUrls(String stem) {
         List<String> l = new ArrayList<>();
-        // 768px 清晰缩略图优先；旧 256px 图兜底。
-        for (String b : OLD) l.add(b + "/thumb2/" + stem + ".jpg");
-        for (String b : OLD) l.add(b + "/thumb/" + stem + ".jpg");
+        // 768px 清晰缩略图优先；256px 图兜底。
+        for (String b : NEW) l.add(b + "/thumb2/" + stem + ".jpg");
         for (String b : NEW) l.add(b + "/thumb/" + stem + ".jpg");
         return l;
     }

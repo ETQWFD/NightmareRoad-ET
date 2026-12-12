@@ -1660,7 +1660,7 @@ private suspend fun purchaseItem(ctx: Context, item: GalleryClient.GalleryItem):
             if (bytes == null) {
                 runCatching {
                     val conn = (java.net.URL(
-                        "https://api.github.com/repos/ETQWFD/NightmareRoad-ET-Gallery/contents/png/${item.name}"
+                        "https://api.github.com/repos/ETQWFD/NightmareRoad-ET/contents/gallery/png/${item.name}"
                     ).openConnection() as java.net.HttpURLConnection)
                     conn.connectTimeout = 12000
                     conn.readTimeout = 30000

@@ -24,7 +24,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
- * et.132: public image gallery backed by the public repo ETQWFD/NightmareRoad-ET-Gallery.
+ * 图片社区：读写统一由主仓库 ETQWFD/NightmareRoad-ET 的 gallery/ 目录提供。
  * Images live under png/; sidecar <name>.meta.json holds author/price/ts.
  * Upload token comes from BuildConfig.GALLERY_TOKEN (git-ignored local.properties).
  *
@@ -180,23 +180,19 @@ object GalleryClient {
         if (arr == null) return emptyList()
         return (0 until arr.length()).mapNotNull { arr.optString(it, "").takeIf(String::isNotBlank) }
     }
-    private const val API = "https://api.github.com/repos/ETQWFD/NightmareRoad-ET-Gallery/contents"
-    // et.264：国内 jsDelivr 基本不可用（社区网页版就是因此全挂），
-    // 把 gh-proxy / ghfast 提到最前，jsDelivr、raw 依次兜底；
-    // 新主仓库 gallery/ 也作为后置镜像，老仓库仍在写，两边都能读。
+    private const val API = "https://api.github.com/repos/ETQWFD/NightmareRoad-ET/contents/gallery"
+    // 2026-12：社区读写统一到主仓库 NightmareRoad-ET/gallery（审核版）。
+    // 旧 NightmareRoad-ET-Gallery 已清空，不再参与上传/读取，避免空请求拖慢首屏。
+    // 国内 jsDelivr 基本不可用（社区网页版就是因此全挂），
+    // 把 gh-proxy / ghfast 提到最前，jsDelivr、raw 依次兜底。
     private val IMG_BASES = listOf(
-        "https://gh-proxy.com/https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET-Gallery/main",
-        "https://ghfast.top/https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET-Gallery/main",
-        "https://cdn.jsdelivr.net/gh/ETQWFD/NightmareRoad-ET-Gallery@main",
-        "https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET-Gallery/main",
-    )
-    private val META_BASES = IMG_BASES
-    private val NEW_IMG_BASES = listOf(
         "https://gh-proxy.com/https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET/main/gallery",
         "https://ghfast.top/https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET/main/gallery",
         "https://cdn.jsdelivr.net/gh/ETQWFD/NightmareRoad-ET@main/gallery",
         "https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET/main/gallery",
     )
+    private val META_BASES = IMG_BASES
+    private val NEW_IMG_BASES = IMG_BASES
     /** 索引也允许主仓 gallery/ 兜底：老仓临时不可用时社区仍能出图。 */
     private val INDEX_BASES = META_BASES + NEW_IMG_BASES
 
@@ -209,15 +205,14 @@ object GalleryClient {
         Thread(r, "gallery-mirror").apply { isDaemon = true }
     }
 
-    /** 原图镜像链：老仓库（上传目标）优先，主仓库 gallery/ 兜底。 */
+    /** 原图镜像链：统一主仓库 gallery/。 */
     private fun pngMirrors(n: String): List<String> =
-        IMG_BASES.map { "$it/png/$n" } + NEW_IMG_BASES.map { "$it/png/$n" }
+        IMG_BASES.map { "$it/png/$n" }
 
-    /** 缩略图镜像链：新版 768px 图优先，旧版 256px 图兜底。 */
+    /** 缩略图镜像链：768px thumb2 优先，256px thumb 兜底。 */
     private fun thumbMirrors(stem: String): List<String> =
         IMG_BASES.map { "$it/thumb2/$stem.jpg" } +
-            IMG_BASES.map { "$it/thumb/$stem.jpg" } +
-            NEW_IMG_BASES.map { "$it/thumb/$stem.jpg" }
+            IMG_BASES.map { "$it/thumb/$stem.jpg" }
 
     data class GalleryItem(
         val name: String,
@@ -412,7 +407,7 @@ object GalleryClient {
             val (pc, _) = httpWithToken(api, "PUT", payload.toString().toByteArray(), token)
             val ok = pc in 200..201
             if (ok) {
-                MirrorPurge.jsdelivr("NightmareRoad-ET-Gallery", "png/index.json")
+                MirrorPurge.jsdelivr("NightmareRoad-ET", "gallery/png/index.json")
             }
             ok
         } catch (_: Exception) {
@@ -474,14 +469,14 @@ object GalleryClient {
     private fun enumerateViaJsdelivr(): List<String> {
         return try {
             val (code, text) = http(
-                "https://data.jsdelivr.com/v1/packages/gh/ETQWFD/NightmareRoad-ET-Gallery@main?structure=flat",
+                "https://data.jsdelivr.com/v1/packages/gh/ETQWFD/NightmareRoad-ET@main?structure=flat",
                 "GET"
             )
             if (code != 200) return emptyList()
             val arr = JSONObject(text).optJSONArray("files") ?: return emptyList()
             (0 until arr.length()).mapNotNull {
                 val name = arr.getJSONObject(it).optString("name", "")
-                if (name.startsWith("/png/") && name.endsWith(".png")) name.removePrefix("/png/") else null
+                if (name.startsWith("/gallery/png/") && name.endsWith(".png")) name.removePrefix("/gallery/png/") else null
             }
         } catch (_: Exception) { emptyList() }
     }
@@ -494,14 +489,14 @@ object GalleryClient {
     private fun enumerateViaApi(): List<String> {
         return try {
             val (code, text) = http(
-                "https://api.github.com/repos/ETQWFD/NightmareRoad-ET-Gallery/git/trees/main?recursive=1",
+                "https://api.github.com/repos/ETQWFD/NightmareRoad-ET/git/trees/main?recursive=1",
                 "GET",
             )
             if (code != 200) return emptyList()
             val tree = JSONObject(text).optJSONArray("tree") ?: return emptyList()
             (0 until tree.length()).mapNotNull { i ->
                 val path = tree.getJSONObject(i).optString("path", "")
-                if (path.startsWith("png/") && path.endsWith(".png")) path.removePrefix("png/") else null
+                if (path.startsWith("gallery/png/") && path.endsWith(".png")) path.removePrefix("gallery/png/") else null
             }
         } catch (_: Exception) { emptyList() }
     }
@@ -767,16 +762,12 @@ object GalleryClient {
                         token,
                         null,
                     )
-                    MirrorPurge.jsdelivr("NightmareRoad-ET-Gallery", "thumb2/$dir/pic_$id.jpg")
-                    MirrorPurge.jsdelivr("NightmareRoad-ET-Gallery", "thumb/$dir/pic_$id.jpg")
+                    MirrorPurge.jsdelivr("NightmareRoad-ET", "gallery/thumb2/$dir/pic_$id.jpg")
+                    MirrorPurge.jsdelivr("NightmareRoad-ET", "gallery/thumb/$dir/pic_$id.jpg")
                 }
             }
-            // 2026-11：公开库成功后，尽力镜像一份到私密备份仓库（失败不影响发布）。
-            runCatching {
-                mirrorPrivate(dir, id, pngBytes, meta.toString(), BuildConfig.GALLERY_TOKEN)
-            }
-            MirrorPurge.jsdelivr("NightmareRoad-ET-Gallery", "png/$dir/pic_$id.png")
-            MirrorPurge.jsdelivr("NightmareRoad-ET-Gallery", "png/$dir/pic_$id.meta.json")
+            MirrorPurge.jsdelivr("NightmareRoad-ET", "gallery/png/$dir/pic_$id.png")
+            MirrorPurge.jsdelivr("NightmareRoad-ET", "gallery/png/$dir/pic_$id.meta.json")
             // Read the file back so "发布成功" can never be a lie: if the commit
             // did not land (409 race, revoked token) we report it immediately.
             val verified = runCatching {
@@ -802,7 +793,7 @@ object GalleryClient {
                 val stem = rel.substringBeforeLast(".png")
                 pendingUpserts[rel] = GalleryItem(
                     rel,
-                    "https://cdn.jsdelivr.net/gh/ETQWFD/NightmareRoad-ET-Gallery@main/png/$rel",
+                    "https://cdn.jsdelivr.net/gh/ETQWFD/NightmareRoad-ET@main/gallery/png/$rel",
                     author,
                     name.ifBlank { "作品" },
                     price,
@@ -1106,7 +1097,7 @@ object GalleryClient {
                 if (c.responseCode !in 200..299) {
                     // 兜底：直接从 git tree 找 stats/*.json
                     runCatching {
-                        val treeUrl = "https://api.github.com/repos/ETQWFD/NightmareRoad-ET-Gallery/git/trees/main?recursive=1"
+                        val treeUrl = "https://api.github.com/repos/ETQWFD/NightmareRoad-ET/git/trees/main?recursive=1"
                         val t = (URL(treeUrl).openConnection() as java.net.HttpURLConnection).apply {
                             requestMethod = "GET"; connectTimeout = 8000; readTimeout = 20000
                             setRequestProperty("Authorization", "token $token")
@@ -1118,10 +1109,10 @@ object GalleryClient {
                         (0 until arr.length()).mapNotNull { i ->
                             val o = arr.getJSONObject(i)
                             val path = o.optString("path", "")
-                            if (!path.startsWith("stats/") || !path.endsWith(".json")) null
+                            if (!path.startsWith("gallery/stats/") || !path.endsWith(".json")) null
                             else {
-                                val name = path.removePrefix("stats/").removeSuffix(".json")
-                                name to "https://api.github.com/repos/ETQWFD/NightmareRoad-ET-Gallery/contents/$path"
+                                val name = path.removePrefix("gallery/stats/").removeSuffix(".json")
+                                name to "https://api.github.com/repos/ETQWFD/NightmareRoad-ET/contents/$path"
                             }
                         }
                     }.getOrDefault(emptyList())
@@ -1155,37 +1146,9 @@ object GalleryClient {
         }
     }
 
-    /** 私密备份仓库写入（best-effort）。 */
-    private fun mirrorPrivate(dir: String, id: String, png: ByteArray, meta: String, token: String) {
-        if (token.isBlank()) return
-        val api = "https://api.github.com/repos/ETQWFD/NightmareRoad-ET-Gallery-Private/contents"
-        fun put(path: String, bytes: ByteArray, msg: String) {
-            runCatching {
-                val b64 = Base64.getEncoder().encodeToString(bytes)
-                val body = JSONObject().put("message", msg).put("content", b64).toString().toByteArray()
-                val c = (URL("$api/$path").openConnection() as java.net.HttpURLConnection).apply {
-                    requestMethod = "PUT"; doOutput = true
-                    connectTimeout = 8000; readTimeout = 20000
-                    setRequestProperty("Authorization", "token $token")
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("Content-Type", "application/json")
-                    setRequestProperty("User-Agent", "NightmareRoad-ET")
-                }
-                c.outputStream.use { it.write(body) }
-                c.responseCode
-            }
-        }
-        put("png/$dir/pic_$id.png", png, "mirror png $dir/$id")
-        put("png/$dir/pic_$id.meta.json", meta.toByteArray(), "mirror meta $dir/$id")
-        runCatching {
-            val jpeg = makeThumb(png, 256)
-            if (jpeg != null) put("thumb/$dir/pic_$id.jpg", jpeg, "mirror thumb $dir/$id")
-        }
-    }
-
     /** 作者下架自己的作品：删除 png、meta、thumb 三个文件，并同步索引。 */
     suspend fun delete(name: String, token: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
-        val api = "https://api.github.com/repos/ETQWFD/NightmareRoad-ET-Gallery/contents"
+        val api = "https://api.github.com/repos/ETQWFD/NightmareRoad-ET/contents/gallery"
         // et.220：新图在 png/{作者}/ 下，name 可能是相对路径；删除时必须跟着目录走，
         // 否则永远删不到旧平铺路径，表现就是“作者下架不了自己的作品”。
         val rel = name.removePrefix("png/")

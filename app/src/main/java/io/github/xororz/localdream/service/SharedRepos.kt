@@ -22,7 +22,7 @@ import org.json.JSONObject
  */
 object SharedRepos {
     const val CHAT = "NightmareRoad-ET-Chat"
-    const val GALLERY = "NightmareRoad-ET-Gallery"
+    const val GALLERY = "NightmareRoad-ET"
     private const val OWNER = "ETQWFD"
 
     private val client = OkHttpClient.Builder()
@@ -97,8 +97,8 @@ object SharedRepos {
         ensureFile(CHAT, "admin.json", "{\"admins\":[\"ETQWFD\"],\"mutes\":{}}", "init: admins")
         ensureFile(
             GALLERY,
-            "README.md",
-            "# NightmareRoad-ET-Gallery\n\nNightmare Road-ET 图片社区共享仓库，所有作品由 App 上传。\n",
+            "gallery/README.md",
+            "# NightmareRoad-ET Gallery\n\nNightmare Road-ET 图片社区（审核版），作品位于 gallery/ 目录。\n",
             "init: gallery readme",
         )
         bootstrapped = true

@@ -1,4 +1,4 @@
-# NIGTM Desktop (Java) 4.0.1
+# NIGTM Desktop (Java) 4.0.4
 
 Windows 桌面版源码，和 `desktop/` 下的旧原生 C 版不是同一套实现。
 

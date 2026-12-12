@@ -27,7 +27,7 @@ import javax.crypto.spec.SecretKeySpec
  * 只有发布者设备上的私钥能解开，仓库里拿到 JSON 也看不到内容。
  */
 object BountyClient {
-    private const val API = "https://api.github.com/repos/ETQWFD/NightmareRoad-ET-Gallery/contents"
+    private const val API = "https://api.github.com/repos/ETQWFD/NightmareRoad-ET/contents/gallery"
     private const val PREFS = "bounty_keys"
     private const val KEY_PRIVATE = "private_pkcs8"
 
@@ -278,9 +278,9 @@ object BountyClient {
 
     private fun fetchBountyIndex(): List<JSONObject>? = runCatching {
         val raw = listOf(
-            "https://cdn.jsdelivr.net/gh/ETQWFD/NightmareRoad-ET-Gallery@main/$BOUNTY_INDEX",
-            "https://gh-proxy.com/https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET-Gallery/main/$BOUNTY_INDEX",
-            "https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET-Gallery/main/$BOUNTY_INDEX",
+            "https://cdn.jsdelivr.net/gh/ETQWFD/NightmareRoad-ET@main/gallery/$BOUNTY_INDEX",
+            "https://gh-proxy.com/https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET/main/gallery/$BOUNTY_INDEX",
+            "https://raw.githubusercontent.com/ETQWFD/NightmareRoad-ET/main/gallery/$BOUNTY_INDEX",
         )
         for (u in raw) {
             val c = conn(u)
@@ -337,7 +337,7 @@ object BountyClient {
         c.setRequestProperty("Content-Type", "application/json")
         c.outputStream.use { it.write(payload.toString().toByteArray()) }
         val ok = c.responseCode in 200..201
-        if (ok) io.github.xororz.localdream.net.MirrorPurge.jsdelivr("NightmareRoad-ET-Gallery", BOUNTY_INDEX)
+        if (ok) io.github.xororz.localdream.net.MirrorPurge.jsdelivr("NightmareRoad-ET", "gallery/$BOUNTY_INDEX")
         ok
     }.getOrDefault(false)
 

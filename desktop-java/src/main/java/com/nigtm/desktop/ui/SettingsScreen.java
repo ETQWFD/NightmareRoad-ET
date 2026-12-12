@@ -57,7 +57,7 @@ public class SettingsScreen implements Page {
         body.add(card(
                 row("NIGTM 桌面版", AppEnv.version + " · Java + 原生 C++ 引擎", "", null),
                 divider(),
-                row("手机版基线", "4.0.0-et.265（versionCode 340）", "", null),
+                row("手机版基线", "4.0.8-et.277（versionCode 351）", "", null),
                 divider(),
                 row("开源仓库", "github.com/ETQWFD/NightmareRoad-ET", "", null),
                 divider(),

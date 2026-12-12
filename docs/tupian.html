@@ -97,10 +97,9 @@
 (function(){
   "use strict";
 
-  /* 2026-11：图片社区数据已迁移到主仓库 NightmareRoad-ET/gallery，
-     旧仓库 NightmareRoad-ET-Gallery 仅作历史兜底（老版本 App 仍可能写那边）。
+  /* 社区数据只读主仓库 NightmareRoad-ET/gallery（审核版），不再请求已清空的旧仓库。
      国内网络下 jsdelivr 经常不可达，所以每条资源都按镜像链逐个重试。 */
-  var MAIN="ETQWFD/NightmareRoad-ET", OLD="ETQWFD/NightmareRoad-ET-Gallery";
+  var MAIN="ETQWFD/NightmareRoad-ET";
   function chain(repo, dir){
     var raw="https://raw.githubusercontent.com/"+repo+"/main/"+(dir?dir+"/":"");
     return [
@@ -111,12 +110,10 @@
     ].map(function(u){return u.replace(/\/$/,"");});
   }
   var SOURCES=[
-    {repo:MAIN, api:"https://api.github.com/repos/"+MAIN+"/contents/gallery/png", base:chain(MAIN,"gallery")},
-    {repo:OLD,  api:"https://api.github.com/repos/"+OLD+"/contents/png",         base:chain(OLD,"")}
+    {repo:MAIN, api:"https://api.github.com/repos/"+MAIN+"/contents/gallery/png", base:chain(MAIN,"gallery")}
   ];
   var INDEXES=[
-    {src:SOURCES[0], urls:chain(MAIN,"gallery").map(function(b){return b+"/png/index.json";})},
-    {src:SOURCES[1], urls:chain(OLD,"").map(function(b){return b+"/png/index.json";})}
+    {src:SOURCES[0], urls:chain(MAIN,"gallery").map(function(b){return b+"/png/index.json";})}
   ];
 
   function $(id){return document.getElementById(id);}
@@ -130,7 +127,7 @@
   var all=[], shown=[];
 
   /* 2026-12 加载提速：
-     1) 主仓库索引先到先渲染，旧仓库只做后台合并，不再让页面等它；
+     1) 只读主仓库审核版索引，先到先渲染，不再请求空仓库；
      2) 四条镜像并发竞速 + 单条 3.5s 超时，谁先返回用谁，不再一条条排队；
      3) 索引写入 localStorage，二次打开先用缓存秒出，再静默刷新。 */
   var CACHE_KEY="et_gallery_index_v3";
@@ -180,8 +177,6 @@
   function chainsFor(item, thumb){
     var out=[];
     if(thumb){
-      // 老 Gallery 仓有 768px thumb2，优先；主仓 gallery/ 只有旧 thumb 兜底。
-      if(item.src.repo===OLD) item.src.base.forEach(function(b){ out.push(b+"/thumb2/"+stemOf(item.path)+".jpg"); });
       item.src.base.forEach(function(b){ out.push(b+"/thumb/"+stemOf(item.path)+".jpg"); });
     }
     item.src.base.forEach(function(b){ out.push(b+"/png/"+item.path); });
@@ -223,17 +218,10 @@
       $("status").textContent="加载中…";
       $("grid").innerHTML="";
     }
-    var rendered=false;
-    // 主仓库优先，旧仓库并行但绝不阻塞首屏
     loadSource(INDEXES[0]).then(function(items){
-      if(items.length){ mergeItems(items); rendered=true; }
+      if(items.length){ mergeItems(items); }
       fillAuthors(); render(); saveCache();
-      if(items.length) $("status").textContent="共 "+all.length+" 张。";
-    });
-    loadSource(INDEXES[1]).then(function(items){
-      if(items.length){ mergeItems(items); fillAuthors(); render(); saveCache(); }
-      if(all.length) $("status").textContent="共 "+all.length+" 张。";
-      else if(!rendered) $("status").textContent="社区暂无图片。";
+      $("status").textContent=all.length?("共 "+all.length+" 张。"):"社区暂无图片。";
     });
   }
 
