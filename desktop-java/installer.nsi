@@ -30,7 +30,7 @@ VIAddVersionKey "ProductVersion" "4.0.2"
 !define MUI_HEADERIMAGE
 !define MUI_HEADERIMAGE_BITMAP "assets/header.bmp"
 !define MUI_WELCOMEPAGE_TITLE "NIGTM 桌面版"
-!define MUI_WELCOMEPAGE_TEXT "把手机版 NIGTM 的一整套界面与本地出图能力搬到电脑。$\r$\n$\r$\n· 自带 CPU 推理引擎与 Java 运行时$\r$\n· 无需模拟器，原生 Windows 窗口$\r$\n· 模型按需下载，图片社区秒开"
+!define MUI_WELCOMEPAGE_TEXT "把手机版 NIGTM 的一整套界面与本地出图能力搬到电脑。$\r$\n$\r$\n· 自带 CPU 推理引擎与 Java 运行时$\r$\n· 无需模拟器，原生 Windows 窗口$\r$\n· 模型按需下载，开箱即用"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
