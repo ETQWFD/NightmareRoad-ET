@@ -1,13 +1,13 @@
 {
-  "versionCode": 349,
-  "versionName": "4.0.6-et.275",
-  "title": "Nightmare Road-ET et.275（349）：维护更新",
-  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v349-et.275/NightmareRoad-ET.apk",
-  "size": 166067904,
-  "sha256": "f33269cd241758214905bcb2db31f49919fa37b5edaabccd5112caa01a69170e",
-  "releaseNotes": "最新版本 et.275（349）\n\n本次为维护更新：\n1) 修复若干稳定性与兼容性问题。\n2) 模型下载、图片生成、云备份、邮箱登录与私人令牌入口保持可用。\n3) 覆盖安装，模型、账号、收藏不受影响。\n\n说明：大模型下载速度受当地网络与镜像节点影响，建议 Wi-Fi。",
-  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v349-et.275/NightmareRoad-ET.apk",
+  "versionCode": 350,
+  "versionName": "4.0.7-et.276",
+  "title": "Nightmare Road-ET et.276（350）：社区审核上线",
+  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v350-et.276/NightmareRoad-ET.apk",
+  "size": 166100272,
+  "sha256": "a201dee0c6c495139dfca2125c764e410a1d1cf3e9c1b416628c413ddab07cb0",
+  "releaseNotes": "最新版本 et.276（350）\n\n1) 图片社区重新开放，并上线内容审核：禁止色情、裸露、未成年人及违法内容。\n2) 发布前需勾选确认，上传时本地检测大面积肤色内容并拦截。\n3) 模型下载、图片生成、云备份、邮箱登录与私人令牌入口保持可用。\n4) 覆盖安装，模型、账号、收藏不受影响。",
+  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v350-et.276/NightmareRoad-ET.apk",
   "force": false,
   "mustUpdate": false,
-  "notes": "最新版本 et.275（349）\n\n本次为维护更新：\n1) 修复若干稳定性与兼容性问题。\n2) 模型下载、图片生成、云备份、邮箱登录与私人令牌入口保持可用。\n3) 覆盖安装，模型、账号、收藏不受影响。\n\n说明：大模型下载速度受当地网络与镜像节点影响，建议 Wi-Fi。"
+  "notes": "最新版本 et.276（350）\n\n1) 图片社区重新开放，并上线内容审核：禁止色情、裸露、未成年人及违法内容。\n2) 发布前需勾选确认，上传时本地检测大面积肤色内容并拦截。\n3) 模型下载、图片生成、云备份、邮箱登录与私人令牌入口保持可用。\n4) 覆盖安装，模型、账号、收藏不受影响。"
 }
