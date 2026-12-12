@@ -68,7 +68,7 @@ public final class App {
 
     private static void shoot(MainWindow win, File dir) {
         dir.mkdirs();
-        String[] names = {"home", "generate", "gallery", "settings"};
+        String[] names = {"home", "generate", "settings"};
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
             try {
@@ -77,7 +77,7 @@ public final class App {
                     win.validate();
                     win.repaint();
                 });
-                Thread.sleep(i == 2 ? 6500 : 700);
+                Thread.sleep(700);
                 SwingUtilities.invokeAndWait(() -> capture((JComponent) win.getContentPane(), new File(dir, names[idx] + ".png")));
             } catch (Exception ignored) {}
         }

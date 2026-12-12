@@ -89,6 +89,7 @@ import androidx.core.content.edit
 import androidx.documentfile.provider.DocumentFile
 import androidx.navigation.NavController
 import io.github.xororz.localdream.BuildConfig
+import io.github.xororz.localdream.community.CommunityGate
 import io.github.xororz.localdream.R
 import io.github.xororz.localdream.data.*
 import io.github.xororz.localdream.data.DarkModePreference
@@ -1467,7 +1468,9 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                         }
                     } else {
                         // et.212: top-left entry into the image community.
-                        if (!hideGallery) {
+                        // 2026-12: community master switch is off; never render
+                        // the entry, regardless of the per-device privacy flag.
+                        if (CommunityGate.IMAGE_GALLERY_ENABLED && !hideGallery) {
                             IconButton(onClick = { navController.navigate(io.github.xororz.localdream.navigation.Screen.Gallery.route) }) {
                                 Icon(androidx.compose.ui.res.painterResource(io.github.xororz.localdream.R.drawable.ic_gallery), "图片社区")
                             }
@@ -1700,18 +1703,20 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                             // 里没用的选项太多、而且没有发布按钮"。入口统一改成跳图片社区，
                             // 发布只在社区的"发布图片"按钮里做，一次一张、必须手动确认公开，
                             // 并在登录后自动存一份到用户自己账号的图片文件夹。
-                            DropdownMenuItem(
-                                text = { Text("发布到图片社区") },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Cloud, contentDescription = null)
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    navController.navigate(
-                                        io.github.xororz.localdream.navigation.Screen.Gallery.route,
-                                    )
-                                },
-                            )
+                            if (CommunityGate.IMAGE_GALLERY_ENABLED) {
+                                DropdownMenuItem(
+                                    text = { Text("发布到图片社区") },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Cloud, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        navController.navigate(
+                                            io.github.xororz.localdream.navigation.Screen.Gallery.route,
+                                        )
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("邮箱登录 / 注册") },
                                 leadingIcon = {
@@ -2404,24 +2409,26 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp),
                                 )
-                                Text("隐私：隐藏社区入口", style = MaterialTheme.typography.titleMedium)
+                                Text("隐私：隐藏聊天入口", style = MaterialTheme.typography.titleMedium)
                             }
                             Text(
-                                "勾选后首页不再显示对应入口；别人仍可正常聊天。取消勾选需要验证手机锁屏密码。",
+                                "勾选后首页不再显示公共聊天入口；取消勾选需要验证手机锁屏密码。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                            ) {
-                                Text("隐藏图片社区入口", modifier = Modifier.weight(1f))
-                                Switch(
-                                    checked = hideGallery,
-                                    onCheckedChange = { checked ->
-                                        if (checked) setHidden("hide_gallery", true) else requestUnhide("hide_gallery")
-                                    },
-                                )
+                            if (CommunityGate.IMAGE_GALLERY_ENABLED) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                ) {
+                                    Text("隐藏图片社区入口", modifier = Modifier.weight(1f))
+                                    Switch(
+                                        checked = hideGallery,
+                                        onCheckedChange = { checked ->
+                                            if (checked) setHidden("hide_gallery", true) else requestUnhide("hide_gallery")
+                                        },
+                                    )
+                                }
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,

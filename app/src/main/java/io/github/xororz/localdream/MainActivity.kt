@@ -45,8 +45,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import io.github.xororz.localdream.community.CommunityGate
 import io.github.xororz.localdream.data.MigrationState
 import io.github.xororz.localdream.navigation.Screen
+import io.github.xororz.localdream.ui.screens.CommunityUnavailableScreen
 import io.github.xororz.localdream.ui.screens.HistoryScreen
 import io.github.xororz.localdream.ui.screens.MigrationScreen
 import io.github.xororz.localdream.ui.screens.ModelListScreen
@@ -714,7 +716,13 @@ private fun AppContent() {
             RemoteScreen(navController)
         }
         composable(Screen.Gallery.route) {
-            io.github.xororz.localdream.ui.screens.GalleryScreen(navController)
+            if (CommunityGate.IMAGE_GALLERY_ENABLED) {
+                io.github.xororz.localdream.ui.screens.GalleryScreen(navController)
+            } else {
+                // Retired route: a stale shortcut/deep link gets a plain 404,
+                // never the old feed. All normal entries are hidden as well.
+                CommunityUnavailableScreen(onBack = { navController.popBackStack() })
+            }
         }
         composable("chat") {
             io.github.xororz.localdream.ui.screens.ChatScreen(onBack = { navController.popBackStack() })

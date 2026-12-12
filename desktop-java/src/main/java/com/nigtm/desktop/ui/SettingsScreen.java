@@ -53,19 +53,6 @@ public class SettingsScreen implements Page {
         ));
         body.add(Box.createVerticalStrut(16));
 
-        body.add(sectionTitle("图片社区"));
-        body.add(card(
-                row("缩略图缓存", "第二次打开社区直接命中本地缓存", "清理", () -> {
-                    int n = clearDir(AppEnv.dataDir.resolve("cache/thumbs"));
-                    UI.toast(root, "已清理 " + n + " 张缩略图");
-                }),
-                divider(),
-                row("索引策略", "一次 index.json 取全量，镜像自动切换，不再逐张请求", "已优化", null),
-                divider(),
-                toggleRow()
-        ));
-        body.add(Box.createVerticalStrut(16));
-
         body.add(sectionTitle("关于"));
         body.add(card(
                 row("NIGTM 桌面版", AppEnv.version + " · Java + 原生 C++ 引擎", "", null),
@@ -161,22 +148,6 @@ public class SettingsScreen implements Page {
                 p.add(b, BorderLayout.EAST);
             }
         }
-        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 64));
-        return p;
-    }
-
-    private JComponent toggleRow() {
-        JPanel p = new JPanel(new BorderLayout(10, 0));
-        p.setOpaque(false);
-        p.setBorder(BorderFactory.createEmptyBorder(10, 0, 10, 0));
-        JPanel left = UI.vbox();
-        left.add(UI.label("社区内容保护", Theme.medium(12.5f), Theme.TEXT));
-        left.add(Box.createVerticalStrut(2));
-        left.add(UI.label("缩略图默认模糊，点击确认后查看原图", Theme.regular(10.5f), Theme.MUTED));
-        p.add(left, BorderLayout.CENTER);
-        Widgets.MToggle t = new Widgets.MToggle(Prefs.getBool("gallery_blur", true));
-        t.setOnChange(v -> Prefs.put("gallery_blur", v));
-        p.add(t, BorderLayout.EAST);
         p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 64));
         return p;
     }

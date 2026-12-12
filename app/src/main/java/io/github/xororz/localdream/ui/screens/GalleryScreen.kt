@@ -1,5 +1,7 @@
 package io.github.xororz.localdream.ui.screens
 
+import io.github.xororz.localdream.community.CommunityGate
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -159,6 +161,12 @@ object FavoriteStore {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GalleryScreen(navController: NavController) {
+    // Belt-and-braces: even if an old caller still invokes this composable
+    // directly, the retired screen must not compose any gallery UI.
+    if (!CommunityGate.IMAGE_GALLERY_ENABLED) {
+        CommunityUnavailableScreen(onBack = { navController.popBackStack() })
+        return
+    }
     val ctx = navController.context
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<GalleryClient.GalleryItem>>(emptyList()) }

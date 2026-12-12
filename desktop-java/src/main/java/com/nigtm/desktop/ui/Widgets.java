@@ -199,13 +199,14 @@ public final class Widgets {
     public static class NavBar extends JPanel {
         public interface Listener { void onSelect(int index); }
         private int selected;
-        private final String[] labels = {"模型", "生成", "社区", "设置"};
-        public NavBar(int selected, Listener l) {
+        private final String[] labels;
+        public NavBar(int selected, String[] labels, Listener l) {
             this.selected = selected;
+            this.labels = labels;
             setOpaque(false);
-            setLayout(new GridLayout(1, 4));
+            setLayout(new GridLayout(1, labels.length));
             setPreferredSize(new Dimension(10, 66));
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < labels.length; i++) {
                 final int idx = i;
                 JComponent item = new JComponent() {
                     boolean hover;
@@ -220,7 +221,7 @@ public final class Widgets {
                         boolean sel = idx == selected;
                         if (sel) Theme.fillRound(g2, getWidth()/2-30, 7, 60, 30, 15, new Color(0x2B3050));
                         Color c = sel ? Theme.PRIMARY : (hover ? Theme.TEXT : Theme.MUTED);
-                        Icons.paint(g2, idx == 0 ? Icons.HOME : idx == 1 ? Icons.SPARK : idx == 2 ? Icons.GALLERY : Icons.GEAR,
+                        Icons.paint(g2, idx == 0 ? Icons.HOME : idx == 1 ? Icons.SPARK : Icons.GEAR,
                                 getWidth()/2 - 10, sel ? 12 : 13, 20, c, 1.8f);
                         g2.setFont(Theme.medium(11f));
                         g2.setColor(c);
