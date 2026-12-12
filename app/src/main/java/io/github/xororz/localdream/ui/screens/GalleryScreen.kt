@@ -1115,6 +1115,9 @@ private fun UploadDialog(ctx: Context, onPublished: () -> Unit = {}, onDismiss: 
     // 选择器会把“全选/分享全部”整批塞回来，用户点一次发布就把自己没打算
     // 公开的相册图全传上社区，看起来就像“相册自动上传”。
     var confirmedPublic by remember { mutableStateOf(false) }
+    // 2026-12：社区重新开放后增加上传审核确认。必须明确承诺不含色情/裸露/
+    // 未成年人内容；上传时还会跑本地肤色面积检测，命中直接拦截。
+    var confirmedSafe by remember { mutableStateOf(false) }
     // et.246：发布的同时把原图镜像一份到自己的私密云盘目录（Nightmare 云盘 App 读它）。
     // et.250：按用户要求，"发布的同时存一份到自己账号的图片文件夹"改成默认行为，
     // 不再放一个要手动勾选的开关；没登录时在同一个弹框里就地给出邮箱登录/注册
@@ -1129,6 +1132,7 @@ private fun UploadDialog(ctx: Context, onPublished: () -> Unit = {}, onDismiss: 
             pickedFile = null
             pickedUris = listOf(uri)
             confirmedPublic = false
+            confirmedSafe = false
             pickedBitmap = io.github.xororz.localdream.utils.ImageDecode.decodeSampledUri(ctx, uri, 1024)
         }
     }
@@ -1137,6 +1141,7 @@ private fun UploadDialog(ctx: Context, onPublished: () -> Unit = {}, onDismiss: 
             pickedFile = null
             pickedUris = listOf(uri)
             confirmedPublic = false
+            confirmedSafe = false
             pickedBitmap = io.github.xororz.localdream.utils.ImageDecode.decodeSampledUri(ctx, uri, 1024)
         }
     }
@@ -1296,6 +1301,17 @@ private fun UploadDialog(ctx: Context, onPublished: () -> Unit = {}, onDismiss: 
                             style = MaterialTheme.typography.labelMedium,
                         )
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        modifier = Modifier.clickable { confirmedSafe = !confirmedSafe },
+                    ) {
+                        Checkbox(checked = confirmedSafe, onCheckedChange = { confirmedSafe = it })
+                        Text(
+                            "我确认图片不含色情、裸露、未成年人或违法内容，并同意上传审核",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
                 }
                 Text(
                     if (io.github.xororz.localdream.account.EmailAccount.isSignedIn(ctx))
@@ -1324,7 +1340,7 @@ private fun UploadDialog(ctx: Context, onPublished: () -> Unit = {}, onDismiss: 
                         TextButton(onClick = onDismiss) { Text("取消") }
                     }
                     Button(
-                        enabled = !uploading && confirmedPublic &&
+                        enabled = !uploading && confirmedPublic && confirmedSafe &&
                             (pickedUri != null || pickedFile != null || pickedUris.isNotEmpty()),
                         onClick = {
                         val p = price.toIntOrNull() ?: 0
@@ -1332,6 +1348,7 @@ private fun UploadDialog(ctx: Context, onPublished: () -> Unit = {}, onDismiss: 
                             p > 9000 -> msg = "售价不能超过 9000"
                             pickedUri == null && pickedFile == null -> msg = "请先选择图片"
                             !confirmedPublic -> msg = "请先勾选“确认公开发布”"
+                            !confirmedSafe -> msg = "请先确认图片不含色情/裸露/未成年人内容"
                             else -> {
                                 uploading = true
                                 msg = "正在压缩并上传…"
@@ -1354,6 +1371,14 @@ private fun UploadDialog(ctx: Context, onPublished: () -> Unit = {}, onDismiss: 
                                         val bytes = withContext(Dispatchers.IO) { encodeForGallery(ctx, u, f) }
                                         if (bytes == null || bytes.isEmpty()) {
                                             fail++; lastErr = "图片读取失败"
+                                            return@forEachIndexed
+                                        }
+                                        val baseName = name.ifBlank { "作品" }
+                                        val safety = withContext(Dispatchers.IO) {
+                                            io.github.xororz.localdream.utils.ImageSafety.check(bytes, baseName)
+                                        }
+                                        if (!safety.allowed) {
+                                            fail++; lastErr = safety.reason ?: "内容审核未通过"
                                             return@forEachIndexed
                                         }
                                         var lastPct = -1

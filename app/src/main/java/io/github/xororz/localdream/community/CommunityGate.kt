@@ -13,5 +13,5 @@ package io.github.xororz.localdream.community
  * Keep this in one place; do not scatter ad-hoc booleans across screens.
  */
 object CommunityGate {
-    const val IMAGE_GALLERY_ENABLED = false
+    const val IMAGE_GALLERY_ENABLED = true
 }

@@ -6138,7 +6138,7 @@ private fun ThemeSwatch(
 private fun ContactAuthorDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val qq = "2416444244"
-    val groupUrl = "http://qm.qq.com/cgi-bin/qm/qr?_wv=1027&k=FEhaN_bPJIhurqBLoRhqkhmHnkRz17bu&authKey=hYuEEJTFOcfkPr85OD8vyrhHH56GhhUKRYuIfEpEDIkdclfxVTEKMV0IMYrz5HFB&noverify=0&group_code=1078799843"
+    val groupUrl = "http://qm.qq.com/cgi-bin/qm/qr?_wv=1027&k=_SwNIjIy9PjvKdLep11XahXtdeDM25zJ&authKey=%2Bt3Gd0JttqgynfbtfdG2%2FHPOtO%2Fx778SZcr6mcAzeZxvYk8t8SG6DVHZNuv8uR2C&noverify=0&group_code=853129623"
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.contact_author)) },
