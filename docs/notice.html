@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>惋惜 · 关于社区与公共聊天的几句心里话 | Nightmare Road-ET</title>
+<meta name="description" content="Nightmare Road-ET 开发者公告：社区与公共聊天禁止色情、裸露、未成年人及违法内容；软件免费开源，额度只是提示，每 7 天恢复 128 万。">
+<meta name="theme-color" content="#0a0c16">
+<style>
+  :root{
+    --bg:#080a12;--card:#111528;--line:#242a45;--text:#e9ecf8;--muted:#99a1bd;
+    --primary:#8b7cff;--primary2:#b9a7ff;--warm:#ffd9a0;--danger:#ff7a90;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text)}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+    line-height:1.9;letter-spacing:.01em;
+    background:
+      radial-gradient(720px 420px at 12% -8%, rgba(139,124,255,.18), transparent 62%),
+      radial-gradient(620px 380px at 92% 4%, rgba(255,217,160,.08), transparent 60%),
+      var(--bg);
+    min-height:100vh;
+  }
+  a{color:var(--primary2);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{width:min(860px,calc(100% - 32px));margin:0 auto}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 0 8px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.08em;font-size:13px;color:#cfd5ee}
+  .logo{width:28px;height:28px;border-radius:9px;background:linear-gradient(135deg,var(--primary),#5d4fe0);display:grid;place-items:center;color:#fff;font-weight:800;font-size:15px}
+  .back{font-size:12px;color:var(--muted);border:1px solid var(--line);padding:7px 11px;border-radius:999px}
+  .back:hover{color:var(--text);text-decoration:none;border-color:#3a4266}
+  main{padding:22px 0 56px}
+  .notice{
+    background:linear-gradient(180deg,rgba(17,21,40,.94),rgba(13,16,31,.94));
+    border:1px solid var(--line);border-radius:24px;padding:clamp(22px,5vw,46px);
+    box-shadow:0 30px 90px rgba(0,0,0,.42);
+  }
+  .kicker{font-size:11px;letter-spacing:.22em;color:var(--primary2);font-weight:700;text-transform:uppercase}
+  h1{font-size:clamp(34px,7vw,58px);line-height:1.12;margin:10px 0 8px;letter-spacing:-.02em}
+  h1 span{color:var(--warm)}
+  .sub{color:var(--muted);font-size:13.5px;margin:0 0 26px}
+  .rule{height:1px;background:linear-gradient(90deg,var(--line),transparent);margin:22px 0 26px}
+  .body p{margin:0 0 17px;font-size:clamp(14.5px,2.6vw,16.5px);color:#dfe3f4}
+  .body strong{color:#fff}
+  .body .num{color:var(--warm);font-weight:700;margin-right:6px}
+  .quote{
+    margin:24px 0;padding:16px 18px;border-left:3px solid var(--primary);
+    background:rgba(139,124,255,.07);border-radius:0 12px 12px 0;color:#cfd5ee;font-size:14px
+  }
+  .sig{margin-top:28px;color:var(--muted);font-size:13px;text-align:right}
+  .sig b{display:block;color:var(--text);font-size:16px;letter-spacing:.08em}
+  .gallery-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:38px 0 12px}
+  .gallery-head h2{font-size:17px;margin:0}
+  .gallery-head small{color:var(--muted);font-size:12px}
+  .shots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .shot{position:relative;display:block;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#0c0f1d}
+  .shot img{display:block;width:100%;height:auto}
+  .shot:after{
+    content:"点击查看原图";position:absolute;left:10px;bottom:10px;
+    font-size:10.5px;color:#fff;background:rgba(0,0,0,.58);
+    border:1px solid rgba(255,255,255,.18);padding:4px 8px;border-radius:999px;backdrop-filter:blur(6px)
+  }
+  .foot{color:#7e86a4;font-size:12px;text-align:center;margin-top:22px;line-height:1.7}
+  .lightbox{
+    position:fixed;inset:0;z-index:99;background:rgba(3,4,10,.94);
+    display:none;align-items:center;justify-content:center;padding:18px
+  }
+  .lightbox.on{display:flex}
+  .lightbox img{max-width:100%;max-height:100%;border-radius:12px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+  .lightbox button{
+    position:absolute;top:14px;right:14px;width:40px;height:40px;border-radius:50%;
+    border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);color:#fff;font-size:22px;cursor:pointer
+  }
+  @media(max-width:640px){
+    .shots{grid-template-columns:1fr}
+    .notice{border-radius:18px}
+    .top{padding-top:14px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <a class="brand" href="./"><span class="logo">N</span><span>NIGHTMARE ROAD-ET</span></a>
+    <a class="back" href="./">返回首页</a>
+  </div>
+</div>
+
+<main class="wrap">
+  <article class="notice">
+    <div class="kicker">开发者公告 · 2026-12-13</div>
+    <h1>惋惜<span>。</span></h1>
+    <p class="sub">关于社区、公共聊天，以及最近那些说我是“付费软件”的话。</p>
+    <div class="rule"></div>
+
+    <div class="body">
+      <p>这阵子发生的事，我看到了，也想了很久。说几句心里话。</p>
+
+      <p><span class="num">第一，</span>社区和公共聊天，从今天起不再允许色情、裸露、未成年人或违法内容。社区上传会审核，公共聊天发现就删，情节严重的封号。不是针对谁，这是底线。喜欢这类内容，请自己在本地生成、自己看，不要发到任何公共地方。</p>
+
+      <p><span class="num">第二，</span><strong>我不是收费软件作者。</strong>我做过的每一个软件，都没有收费，而且都开源。你们看到的额度，只是预警提示和温馨提示，不是付费墙。每 7 天会恢复 128 万额度，正常使用根本用不完；真用完了，加群 <a href="http://qm.qq.com/cgi-bin/qm/qr?_wv=1027&amp;k=_SwNIjIy9PjvKdLep11XahXtdeDM25zJ&amp;authKey=%2Bt3Gd0JttqgynfbtfdG2%2FHPOtO%2Fx778SZcr6mcAzeZxvYk8t8SG6DVHZNuv8uR2C&amp;noverify=0&amp;group_code=853129623" target="_blank" rel="noopener">853129623</a> 找我，我直接给你加，不需要你花一分钱。</p>
+
+      <p><span class="num">第三，</span>有人说我“纯搬运还收费”。模型、引擎、开源协议都摆在那里，仓库里的代码也都可以查。你可以不喜欢我，但请不要把一个免费开源的东西，反过来扣成“付费软件”，再传到别的群。好名声传得慢，坏名声传得快，这个道理我懂，所以更觉得惋惜。</p>
+
+      <div class="quote">我不想和谁吵。以后社区只留干净的作品，公共聊天只聊技术和正常交流。愿意留下的，我欢迎；不愿意的，也好聚好散。</div>
+
+      <p>软件还是免费，仓库还是开源，额度还是每 7 天恢复。该修的问题我会继续修，该守的底线也不会退。</p>
+    </div>
+
+    <div class="sig"><b>—— ET</b>Nightmare Road-ET 开发者</div>
+
+    <div class="gallery-head">
+      <h2>相关聊天记录</h2>
+      <small>共 4 张 · 点击放大</small>
+    </div>
+    <div class="shots">
+      <a class="shot" href="assets/notice/chat-1.webp" data-lightbox><img src="assets/notice/chat-1.webp" alt="聊天记录 1" loading="lazy" decoding="async"></a>
+      <a class="shot" href="assets/notice/chat-2.webp" data-lightbox><img src="assets/notice/chat-2.webp" alt="聊天记录 2" loading="lazy" decoding="async"></a>
+      <a class="shot" href="assets/notice/chat-3.webp" data-lightbox><img src="assets/notice/chat-3.webp" alt="聊天记录 3" loading="lazy" decoding="async"></a>
+      <a class="shot" href="assets/notice/chat-4.webp" data-lightbox><img src="assets/notice/chat-4.webp" alt="聊天记录 4" loading="lazy" decoding="async"></a>
+    </div>
+
+    <p class="foot">公告只说明社区规则与收费传闻，不包含任何软件更新。<br>Nightmare Road-ET · 免费、开源、本地运行</p>
+  </article>
+</main>
+
+<div class="lightbox" id="lightbox" aria-hidden="true">
+  <button type="button" aria-label="关闭" id="closeLightbox">×</button>
+  <img id="lightboxImg" alt="">
+</div>
+
+<script>
+(function(){
+  var box=document.getElementById('lightbox'), img=document.getElementById('lightboxImg');
+  document.querySelectorAll('[data-lightbox]').forEach(function(a){
+    a.addEventListener('click',function(e){
+      e.preventDefault();
+      img.src=a.getAttribute('href');
+      box.classList.add('on');
+      box.setAttribute('aria-hidden','false');
+      document.body.style.overflow='hidden';
+    });
+  });
+  function close(){
+    box.classList.remove('on');
+    box.setAttribute('aria-hidden','true');
+    img.removeAttribute('src');
+    document.body.style.overflow='';
+  }
+  document.getElementById('closeLightbox').addEventListener('click',close);
+  box.addEventListener('click',function(e){if(e.target===box) close();});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape') close();});
+})();
+</script>
+</body>
+</html>
