@@ -242,41 +242,9 @@ class MainActivity : ComponentActivity() {
         checkStoragePermission()
         checkNotificationPermission()
 
-        // et.90: report device once per version bump (not every launch).
         Thread {
             runCatching {
-                val rp = getSharedPreferences("app_prefs", MODE_PRIVATE)
-                val v = io.github.xororz.localdream.BuildConfig.VERSION_CODE
-                if (rp.getInt("last_reported_version", 0) == v) return@runCatching
-                val store = io.github.xororz.localdream.cloud.SecureTokenStore(this)
-                val provider = io.github.xororz.localdream.cloud.CloudConfig.Provider.GITHUB
-                val tok = store.token(provider) ?: return@runCatching
-                val auth = store.state(provider) ?: return@runCatching
-                // ip-api.com gives province (regionName) in CN.
-                val conn = (java.net.URL("http://ip-api.com/json/?fields=status,query,regionName,country").openConnection() as java.net.HttpURLConnection).apply {
-                    connectTimeout = 6000; readTimeout = 6000
-                }
-                val body = conn.inputStream.bufferedReader().readText()
-                val ip = Regex("\"query\"\\s*:\\s*\"([^\"]*)\"").find(body)?.groupValues?.get(1) ?: "?"
-                val province = (Regex("\"regionName\"\\s*:\\s*\"([^\"]*)\"").find(body)?.groupValues?.get(1) ?: "") +
-                    " " + (Regex("\"country\"\\s*:\\s*\"([^\"]*)\"").find(body)?.groupValues?.get(1) ?: "")
-                val androidId = android.provider.Settings.Secure.getString(
-                    contentResolver, android.provider.Settings.Secure.ANDROID_ID
-                ) ?: "anon"
-                rp.edit().putInt("last_reported_version", v).apply()
-                // et.91: local LAN IP (192.168/10.x).
-                val wifiIp = runCatching {
-                    java.net.NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
-                        .firstOrNull { !it.isLoopbackAddress && it.hostAddress?.contains(':') == false }?.hostAddress ?: "?"
-                }.getOrDefault("?")
-                val content = """{"type":"App","ip":"$ip","wifiIp":"$wifiIp","region":"$province","model":"${android.os.Build.MODEL}","androidId":"$androidId","version":$v,"ts":${System.currentTimeMillis()}}"""
-                io.github.xororz.localdream.cloud.CloudClient.uploadContent(
-                    provider, tok, auth.owner ?: auth.login, auth.repo
-                        ?: io.github.xororz.localdream.cloud.CloudConfig.BACKUP_REPO,
-                    "devices/device_" + androidId.take(8) + ".json",
-                    content.toByteArray(),
-                    "device ping",
-                )
+                io.github.xororz.localdream.cloud.DeviceReporter.reportIfNeeded(applicationContext)
             }
         }.start()
 

@@ -1,13 +1,13 @@
 {
-  "versionCode": 351,
-  "versionName": "4.0.8-et.277",
-  "title": "Nightmare Road-ET et.277（351）：社区加载与审核修复",
-  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v351-et.277/NightmareRoad-ET.apk",
-  "size": 166098108,
-  "sha256": "577d055ca8399db8223cd6d1a268ba03cf8ce86418b44006aa49551e0b0cc1ea",
-  "releaseNotes": "最新版本 et.277（351）\n\n1) 图片社区读写统一到主仓库，去掉空镜像请求，列表与缩略图加载更快。\n2) 社区上线内容审核：禁止色情、裸露、未成年人及违法内容；发布前需勾选确认，上传时本地检测并拦截。\n3) 修复发布后索引/统计延迟、作者下架、悬赏与公告读写路径。\n4) 模型下载、图片生成、云备份、邮箱登录与私人令牌入口保持可用。\n5) 覆盖安装，模型、账号、收藏不受影响。",
-  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v351-et.277/NightmareRoad-ET.apk",
+  "versionCode": 352,
+  "versionName": "4.0.8-et.278",
+  "title": "Nightmare Road-ET et.278（352）：修复地图设备上报与软件内停更公告",
+  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v352-et.278/NightmareRoad-ET.apk",
+  "size": 166107376,
+  "sha256": "414730293c60cf64ae17fb2272594800420dba277f58e4ff409059b578c89cd5",
+  "releaseNotes": "最新版本 et.278（352）\n\n1) 修复用户分布地图：设备上报改为写入公开 ratings 仓库 devices/index.json，不再落到私人备份仓；索引按设备去重更新，地图可按省份聚合显示。\n2) 地图页补充旧 device_*.json 枚举回退，并兼容英文省份名。\n3) 软件内公告中心已加入暂时停更通知，含 QQ 群联系、AbyssSeek 内测说明与群主入口。\n4) 覆盖安装不影响模型、账号与收藏。",
+  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v352-et.278/NightmareRoad-ET.apk",
   "force": false,
   "mustUpdate": false,
-  "notes": "最新版本 et.277（351）\n\n1) 图片社区读写统一到主仓库，去掉空镜像请求，列表与缩略图加载更快。\n2) 社区上线内容审核：禁止色情、裸露、未成年人及违法内容；发布前需勾选确认，上传时本地检测并拦截。\n3) 修复发布后索引/统计延迟、作者下架、悬赏与公告读写路径。\n4) 模型下载、图片生成、云备份、邮箱登录与私人令牌入口保持可用。\n5) 覆盖安装，模型、账号、收藏不受影响。"
+  "notes": "最新版本 et.278（352）\n\n1) 修复用户分布地图：设备上报改为写入公开 ratings 仓库 devices/index.json，不再落到私人备份仓；索引按设备去重更新，地图可按省份聚合显示。\n2) 地图页补充旧 device_*.json 枚举回退，并兼容英文省份名。\n3) 软件内公告中心已加入暂时停更通知，含 QQ 群联系、AbyssSeek 内测说明与群主入口。\n4) 覆盖安装不影响模型、账号与收藏。"
 }
