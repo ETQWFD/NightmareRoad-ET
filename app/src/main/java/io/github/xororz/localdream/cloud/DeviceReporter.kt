@@ -129,7 +129,7 @@ object DeviceReporter {
     }
 
     private fun fetchGeo(): Geo {
-        val c = (URL("http://ip-api.com/json/?fields=status,query,regionName,country")
+        val c = (URL("http://ip-api.com/json/?fields=status,query,regionName,country,countryCode")
             .openConnection() as HttpURLConnection).apply {
             connectTimeout = 6000
             readTimeout = 6000
@@ -139,16 +139,15 @@ object DeviceReporter {
         val o = JSONObject(text)
         val ip = o.optString("query", "?")
         val raw = o.optString("regionName", "")
-        val country = o.optString("country", "")
+        val country = o.optString("countryCode", o.optString("country", ""))
         return Geo(ip, raw, country, normalizeProvince(raw, country))
     }
 
-    private fun normalizeProvince(region: String, country: String): String {
-        if (country != "CN") return country.ifBlank { "未知" }
+    private fun normalizeProvince(region: String, countryCode: String): String {
         val matched = PROVINCE_EN.entries.firstOrNull { region.contains(it.key, true) }
         if (matched != null) return matched.value
-        if (region.isNotBlank()) return region
-        return "未知"
+        if (countryCode == "CN" && region.isNotBlank()) return region
+        return countryCode.ifBlank { "未知" }
     }
 
     private fun localLanIp(): String = runCatching {
