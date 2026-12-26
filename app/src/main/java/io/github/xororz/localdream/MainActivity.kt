@@ -269,32 +269,60 @@ class MainActivity : ComponentActivity() {
                 val repo = "ETQWFD/NightmareRoad-ET-ratings"
                 val rawBase = "https://raw.githubusercontent.com/$repo/main/announcements"
                 val tok = io.github.xororz.localdream.BuildConfig.GALLERY_TOKEN
-                // et.144: Contents API + token FIRST (realtime, no raw-cache 404), raw fallback.
-                fun get(path: String): Pair<Int, String> {
-                    if (tok.isNotEmpty()) runCatching {
-                        val a = (java.net.URL(
-                            "https://api.github.com/repos/$repo/contents/announcements/$path"
-                        ).openConnection() as java.net.HttpURLConnection).apply {
-                            connectTimeout = 3500; readTimeout = 3500
-                            setRequestProperty("Authorization", "token $tok")
+                // et.279: 公告弹窗原来只走 api.github.com + raw，国内网络/3G 下
+                // 往往 3.5 秒超时或直接连不上，所以“上一个公告没有发到软件内”。
+                // 现在四路并发：Contents API、raw、gh-proxy、jsDelivr(index 不走
+                // jsDelivr 防旧缓存)，最快返回 200 的胜出，并统一超时放宽到 12 秒。
+                fun fetchOne(url: String, withToken: Boolean): Pair<Int, String> = try {
+                    val c = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 5000; readTimeout = 12000
+                        setRequestProperty("User-Agent", "NightmareRoad-ET")
+                        if (url.contains("api.github.com")) {
                             setRequestProperty("Accept", "application/vnd.github+json")
                         }
-                        if (a.responseCode == 200) {
-                            val j = org.json.JSONObject(a.inputStream.bufferedReader().readText())
-                            val body = String(android.util.Base64.decode(
-                                j.getString("content"), android.util.Base64.DEFAULT))
-                            a.disconnect(); return 200 to body
+                        if (withToken && tok.isNotBlank()) {
+                            setRequestProperty("Authorization", "token $tok")
                         }
-                        a.disconnect()
-                    }
-                    val c = (java.net.URL("$rawBase/$path").openConnection() as java.net.HttpURLConnection).apply {
-                        connectTimeout = 3500; readTimeout = 3500
                     }
                     val code = c.responseCode
                     val t = (if (code == 200) c.inputStream else c.errorStream)
                         ?.bufferedReader()?.readText().orEmpty()
-                    c.disconnect()
-                    return code to t
+                    c.disconnect(); code to t
+                } catch (e: Exception) { 0 to (e.message ?: "err") }
+
+                fun decodeApi(body: String): String? = runCatching {
+                    val j = org.json.JSONObject(body)
+                    String(android.util.Base64.decode(
+                        j.getString("content"), android.util.Base64.DEFAULT))
+                }.getOrNull()
+
+                fun get(path: String): Pair<Int, String> {
+                    val api = "https://api.github.com/repos/$repo/contents/announcements/$path"
+                    val raw = "$rawBase/$path"
+                    val proxy = "https://gh-proxy.com/https://raw.githubusercontent.com/$repo/main/announcements/$path"
+                    val jsd = "https://cdn.jsdelivr.net/gh/$repo@main/announcements/$path"
+                    val candidates = if (path == "index.json") {
+                        listOf(Triple(api, true, true), Triple(proxy, false, false), Triple(raw, false, false))
+                    } else {
+                        listOf(Triple(api, true, true), Triple(jsd, false, false), Triple(proxy, false, false), Triple(raw, false, false))
+                    }
+                    val ref = java.util.concurrent.atomic.AtomicReference<Pair<Int, String>?>(null)
+                    val latch = java.util.concurrent.CountDownLatch(1)
+                    candidates.forEach { (u, auth, isApi) ->
+                        Thread {
+                            runCatching {
+                                val (code, body) = fetchOne(u, auth)
+                                if (code == 200) {
+                                    val text = if (isApi) decodeApi(body) ?: body else body
+                                    if (text.isNotBlank() && ref.compareAndSet(null, 200 to text)) {
+                                        latch.countDown()
+                                    }
+                                }
+                            }
+                        }.start()
+                    }
+                    latch.await(12000, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    return ref.get() ?: (0 to "")
                 }
                 val (ic, idxText) = get("index.json")
                 android.util.Log.i("Announce", "index $rawBase/index.json HTTP=$ic")

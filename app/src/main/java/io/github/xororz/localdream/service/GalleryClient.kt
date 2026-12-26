@@ -261,8 +261,8 @@ object GalleryClient {
         return try {
             c = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
-                connectTimeout = 6000
-                readTimeout = 10000
+                connectTimeout = 8000
+                readTimeout = 20000
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "NightmareRoad-ET")
                 val t = BuildConfig.GALLERY_TOKEN
@@ -437,7 +437,7 @@ object GalleryClient {
     }
 
     /** 多镜像并发取字节，返回第一个 2xx；全部失败返回最后一个错误。 */
-    private fun httpAny(urls: List<String>, budgetMs: Long = 6_000L): Pair<Int, String> {
+    private fun httpAny(urls: List<String>, budgetMs: Long = 12_000L): Pair<Int, String> {
         if (urls.isEmpty()) return -1 to "no mirror"
         if (urls.size == 1) return http(urls[0], "GET")
         val ecs = ExecutorCompletionService<Pair<Int, String>>(mirrorPool)
@@ -512,9 +512,11 @@ object GalleryClient {
             // 之前先用 api.github.com 的 trees 枚举（未登录 60 次/小时限流），
             // 一旦限流就退回 jsDelivr 目录（国内不可达），社区要转圈十几秒。
             val idx = runCatching { fetchIndex() }.getOrNull()
+            fun indexRel(k: String): String =
+                k.trimStart('/').removePrefix("gallery/").removePrefix("png/")
             var names: List<String> = idx?.keys
+                ?.map { indexRel(it) }
                 ?.filter { it.endsWith(".png") }
-                ?.map { it.removePrefix("png/") }
                 ?.distinct()
                 ?.sorted()
                 ?: emptyList()
@@ -531,7 +533,7 @@ object GalleryClient {
             }
             var metas: Map<String, JSONObject> = if (idx != null && idx.isNotEmpty()) {
                 // 索引按 png/ 下的相对路径存；老列表 name 同样是相对路径。
-                idx.mapKeys { (k, _) -> k.substringBeforeLast(".png") }
+                idx.mapKeys { (k, _) -> indexRel(k).substringBeforeLast(".png") }
             } else {
                 fetchMetas(names)
             }
@@ -555,8 +557,9 @@ object GalleryClient {
                 val thumbs = thumbMirrors(stem)
                 GalleryItem(
                     n, mirrors.first(),
-                    m?.optString("author", "?") ?: "?",
-                    m?.optString("name", "") ?: "",
+                    m?.optString("author", "?")?.ifBlank { "?" } ?: "?",
+                    m?.optString("name", "")?.takeIf { it.isNotBlank() }
+                        ?: m?.optString("title", "") ?: "",
                     m?.optInt("price", 0) ?: 0,
                     m?.optLong("ts", 0L) ?: 0L,
                     mirrors,

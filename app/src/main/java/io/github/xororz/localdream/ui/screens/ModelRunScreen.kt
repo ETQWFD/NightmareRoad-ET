@@ -394,10 +394,16 @@ fun ModelRunScreen(
     // et.40: first-run hint on low-end devices that the fast tier is the default.
     LaunchedEffect(Unit) {
         if (extremeLowRam && speedTier == "fast") {
+            val is64 = io.github.xororz.localdream.utils.DeviceCapabilities.is64Bit()
             android.widget.Toast.makeText(
                 context,
-                "该机型算力很低（无半精度加速）：已自动 256/6步/euler_a，单张仍可能需十几分钟；" +
-                    "建议在更高配 64 位手机或电脑服务端出图。",
+                if (is64) {
+                    "本机运行内存较小（≤3.5GB）：已自动启用低内存保护档 256 长边/6步/euler_a、单张出图，" +
+                        "以减少生成时被系统终止；可直接在 CPU Models 里使用。"
+                } else {
+                    "该机型算力很低（无半精度加速）：已自动 256/6步/euler_a，单张仍可能需十几分钟；" +
+                        "建议在更高配 64 位手机或电脑服务端出图。"
+                },
                 android.widget.Toast.LENGTH_LONG,
             ).show()
         } else if (lowEndDevice && speedTier == "fast") {

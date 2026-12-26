@@ -22,8 +22,18 @@ class LocalDreamApplication : Application(), coil.ImageLoaderFactory {
      * 无 HTTP 磁盘缓存），滑出屏幕再滑回来就重新走一遍 jsDelivr，弱网下
      * 表现为“图片/视频加载特别慢”。这里放大缓存并复用 OkHttp 连接。
      */
-    override fun newImageLoader(): coil.ImageLoader =
-        coil.ImageLoader.Builder(this)
+    override fun newImageLoader(): coil.ImageLoader {
+        // et.279: 16GB 存储 / 3GB 运存机型的缓存和并发要收紧，否则图片缓存
+        // 会把剩余空间吃满；同时给 3G 慢网留够连接与读取时间。
+        val lowRam = runCatching {
+            val total = io.github.xororz.localdream.utils.DeviceCapabilities.totalRamBytes(this)
+            total in 1L..(3500L * 1024 * 1024)
+        }.getOrDefault(false)
+        val lowStorage = runCatching {
+            filesDir.usableSpace in 1L..(4L * 1024 * 1024 * 1024)
+        }.getOrDefault(false)
+        val tightDisk = lowRam || lowStorage
+        return coil.ImageLoader.Builder(this)
             .components {
                 // et.269: race gallery mirrors instead of trying them in
                 // series; Coil still handles memory/disk cache for each tile.
@@ -31,40 +41,43 @@ class LocalDreamApplication : Application(), coil.ImageLoaderFactory {
             }
             .memoryCache {
                 coil.memory.MemoryCache.Builder(this)
-                    .maxSizePercent(0.30)
+                    .maxSizePercent(if (lowRam) 0.12 else 0.30)
                     .build()
             }
             .diskCache {
                 coil.disk.DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(600L * 1024 * 1024)
+                    .maxSizeBytes(if (tightDisk) 128L * 1024 * 1024 else 600L * 1024 * 1024)
                     .build()
             }
             .okHttpClient {
                 okhttp3.OkHttpClient.Builder()
-                    // A gallery tile is 16–100 KB; 3 s connect is enough to
-                    // fail over from a dead mirror quickly. Large previews
-                    // still get 25 s total.
-                    .connectTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
-                    .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-                    .callTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+                    // A gallery tile is 16–100 KB; 5 s connect still fails
+                    // over from a dead mirror quickly while tolerating 3G.
+                    .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(18, java.util.concurrent.TimeUnit.SECONDS)
+                    .callTimeout(40, java.util.concurrent.TimeUnit.SECONDS)
                     .retryOnConnectionFailure(true)
                     .dispatcher(
                         okhttp3.Dispatcher().apply {
-                            maxRequests = 12
-                            maxRequestsPerHost = 4
+                            maxRequests = if (lowRam) 6 else 12
+                            maxRequestsPerHost = if (lowRam) 2 else 4
                         },
                     )
                     .connectionSpecs(
                         listOf(okhttp3.ConnectionSpec.MODERN_TLS, okhttp3.ConnectionSpec.CLEARTEXT),
                     )
                     .cache(
-                        okhttp3.Cache(cacheDir.resolve("http_cache"), 300L * 1024 * 1024),
+                        okhttp3.Cache(
+                            cacheDir.resolve("http_cache"),
+                            if (tightDisk) 64L * 1024 * 1024 else 300L * 1024 * 1024,
+                        ),
                     )
                     .build()
             }
             .crossfade(true)
             .build()
+    }
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(LocaleManager.wrap(base))

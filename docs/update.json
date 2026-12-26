@@ -1,13 +1,13 @@
 {
-  "versionCode": 352,
-  "versionName": "4.0.8-et.278",
-  "title": "Nightmare Road-ET et.278（352）：修复地图设备上报与软件内停更公告",
-  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v352-et.278/NightmareRoad-ET.apk",
-  "size": 166107396,
-  "sha256": "9dc7f4f2fb4bd071bae94ea3c63942055c60a0abb8bdc0e44070bad2b5cf71e7",
-  "releaseNotes": "最新版本 et.278（352）\n\n1) 修复用户分布地图：设备上报改为写入公开 ratings 仓库 devices/index.json，不再落到私人备份仓；索引按设备去重更新，地图可按省份聚合显示。\n2) 地图页补充旧 device_*.json 枚举回退，并兼容英文省份名。\n3) 软件内公告中心已加入暂时停更通知，含 QQ 群联系、AbyssSeek 内测说明与群主入口。\n4) 覆盖安装不影响模型、账号与收藏。",
-  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v352-et.278/NightmareRoad-ET.apk",
+  "versionCode": 353,
+  "versionName": "4.0.8-et.279",
+  "title": "Nightmare Road-ET et.279（353）：修复社区作品名与搜索、低内存/3G 兼容与软件内公告",
+  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v353-et.279/NightmareRoad-ET.apk",
+  "size": 166116792,
+  "sha256": "b8aa9601bb9026685b895dba9cf5ad8f62af4f010918dc4a44d39e8c68467557",
+  "releaseNotes": "最新版本 et.279（353）\n\n1) 共享图片社区：作品网格卡片、预览弹窗和收藏列表都会显示作品名；App 搜索框支持作品名 / 作者，空结果会提示；网页版图片社区同步新增作品名 / 作者搜索。\n2) 修复 16GB 存储 / 3GB 运存机型不可用：3GB 左右（≤3.5GB）机型（含 64 位）自动启用 256 长边 / 6 步 / euler_a 单张低内存保护档，收紧图片内存缓存、磁盘缓存与 HTTP 缓存，减少首屏并发预取。\n3) 改善 3G 弱网：社区索引、图片镜像、公告拉取、应用更新检查放宽连接/读取超时，减少镜像并发对冲；网页版图片社区加载超时从 3.5 秒放宽到 9 秒。\n4) 修复软件内公告弹窗收不到上一则公告：公告改为 GitHub API / raw / gh-proxy / jsDelivr 多路并发拉取，公告中心索引避开旧缓存。\n5) 已发布新版暂停更新公告：后续更新与反馈请先升级至最新版并加入 QQ 群 853129623；作者另有 AbyssSeek 模型在内测和训练中，想内测可联系群主。\n6) 覆盖安装不影响模型、账号与收藏。",
+  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v353-et.279/NightmareRoad-ET.apk",
   "force": false,
   "mustUpdate": false,
-  "notes": "最新版本 et.278（352）\n\n1) 修复用户分布地图：设备上报改为写入公开 ratings 仓库 devices/index.json，不再落到私人备份仓；索引按设备去重更新，地图可按省份聚合显示。\n2) 地图页补充旧 device_*.json 枚举回退，并兼容英文省份名。\n3) 软件内公告中心已加入暂时停更通知，含 QQ 群联系、AbyssSeek 内测说明与群主入口。\n4) 覆盖安装不影响模型、账号与收藏。"
+  "notes": "最新版本 et.279（353）\n\n1) 共享图片社区：作品网格卡片、预览弹窗和收藏列表都会显示作品名；App 搜索框支持作品名 / 作者，空结果会提示；网页版图片社区同步新增作品名 / 作者搜索。\n2) 修复 16GB 存储 / 3GB 运存机型不可用：3GB 左右（≤3.5GB）机型（含 64 位）自动启用 256 长边 / 6 步 / euler_a 单张低内存保护档，收紧图片内存缓存、磁盘缓存与 HTTP 缓存，减少首屏并发预取。\n3) 改善 3G 弱网：社区索引、图片镜像、公告拉取、应用更新检查放宽连接/读取超时，减少镜像并发对冲；网页版图片社区加载超时从 3.5 秒放宽到 9 秒。\n4) 修复软件内公告弹窗收不到上一则公告：公告改为 GitHub API / raw / gh-proxy / jsDelivr 多路并发拉取，公告中心索引避开旧缓存。\n5) 已发布新版暂停更新公告：后续更新与反馈请先升级至最新版并加入 QQ 群 853129623；作者另有 AbyssSeek 模型在内测和训练中，想内测可联系群主。\n6) 覆盖安装不影响模型、账号与收藏。"
 }

@@ -153,12 +153,14 @@ private class MirrorFetcher(
     private data class Attempt(val bytes: ByteArray, val mime: String)
 
     private companion object {
-        const val HEDGE_DELAY_MS = 250L
-        const val RACE_TIMEOUT_MS = 12_000L
+        // et.279: 3G 下 250ms 就对冲会同时拉起所有镜像，把带宽摊薄后反而
+        // 全部超时；放宽到 900ms，并把单镜像与整体预算都延长。
+        const val HEDGE_DELAY_MS = 900L
+        const val RACE_TIMEOUT_MS = 26_000L
         val client: OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(3, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .callTimeout(12, TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(18, TimeUnit.SECONDS)
+            .callTimeout(25, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)

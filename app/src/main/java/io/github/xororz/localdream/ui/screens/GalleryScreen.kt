@@ -37,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
@@ -202,13 +204,19 @@ fun GalleryScreen(navController: NavController) {
     LaunchedEffect(items) {
         if (items.isEmpty()) return@LaunchedEffect
         val loader = coil.Coil.imageLoader(ctx)
-        items.take(18).forEach { g ->
+        // et.279：低内存/16GB 低存储或 3G 弱网下减少首屏并发预取，避免把
+        // 小水管带宽和运存一次占满；正常机型保持 18 张。
+        val light = runCatching {
+            io.github.xororz.localdream.utils.DeviceCapabilities.extremeLowRam(ctx) ||
+                io.github.xororz.localdream.utils.DeviceCapabilities.lowStorage(ctx)
+        }.getOrDefault(false)
+        items.take(if (light) 6 else 18).forEach { g ->
             // 2026-12：以前预取的是 gridThumbUrls.first() 单条 URL，而网格
             // FallbackImage 用 MirrorRequest(key = mirror:url1|url2|...) 请求；
             // 两者 Coil 缓存 key 不同，预取等于白做。这里用同一个
             // MirrorRequest + RGB565，网格首屏直接命中内存/磁盘缓存，
             // 弱网下也不用再等第一批镜像探测。
-            val batch = g.gridThumbUrls.take(6)
+            val batch = g.gridThumbUrls.take(if (light) 2 else 6)
             if (batch.isEmpty()) return@forEach
             loader.enqueue(
                 coil.request.ImageRequest.Builder(ctx)
@@ -407,9 +415,10 @@ fun GalleryScreen(navController: NavController) {
         }
     }
     var authorFilter by remember { mutableStateOf<String?>(null) }
-    val filtered = remember(items, q) {
-        if (q.isBlank()) items else items.filter {
-            it.author.contains(q, true) || it.name.contains(q, true) || it.title.contains(q, true)
+    val query = q.trim()
+    val filtered = remember(items, query) {
+        if (query.isBlank()) items else items.filter {
+            it.author.contains(query, true) || it.name.contains(query, true) || it.title.contains(query, true)
         }
     }
     // 2026-11：按作者分组展示，同一作者的图排在一起，作者名作为分组标识。
@@ -457,7 +466,14 @@ fun GalleryScreen(navController: NavController) {
                 OutlinedTextField(
                     value = q, onValueChange = { q = it },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                    placeholder = { Text("搜索作品 / 作者") }, singleLine = true,
+                    placeholder = { Text("搜索作品名 / 作者") }, singleLine = true,
+                    trailingIcon = {
+                        if (q.isNotEmpty()) {
+                            IconButton(onClick = { q = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "清空搜索")
+                            }
+                        }
+                    },
                 )
                 // 2026-11：草图里的“作者分组”条：一行作者头像 + 关注开关。
                 val authors = groupedFiltered.map { it.author }.distinct()
@@ -501,6 +517,20 @@ fun GalleryScreen(navController: NavController) {
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
+                    if (groupedFiltered.isEmpty()) {
+                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                            Box(
+                                Modifier.fillMaxWidth().padding(40.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    if (query.isBlank()) "社区暂无作品" else "没有找到匹配的作品，换个关键词试试",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                     itemsIndexed(groupedFiltered, key = { _, g -> g.name }) { idx, g ->
                         // 2026-11：卡片按下时轻微缩到 0.95 再弹回，配合图片渐显，
                         // 让社区网格点起来有“灵动”反馈；不改变点击区域与命中逻辑。
@@ -573,6 +603,16 @@ fun GalleryScreen(navController: NavController) {
                                 // difference at thumbnail size.
                                 decodeSize = 360,
                                 rgb565 = true,
+                            )
+                            val displayTitle = g.title.ifBlank {
+                                g.name.substringAfterLast('/').substringBeforeLast('.')
+                            }
+                            Text(
+                                displayTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(g.author, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             Text("额度 ${g.price}", style = MaterialTheme.typography.labelSmall)
@@ -1043,7 +1083,7 @@ fun GalleryScreen(navController: NavController) {
                             }
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    raw.replace('|', ' '),
+                                    match?.title?.takeIf { it.isNotBlank() } ?: raw.replace('|', ' '),
                                     style = MaterialTheme.typography.bodySmall,
                                     maxLines = 1,
                                 )
@@ -1533,13 +1573,21 @@ private fun PreviewDialog(
                     // 预览先取 768px thumb2（约 100KB，弱网也能秒开），
                     // 缩略图失败才回退到原图；不再一上来就拉 1-2MB PNG。
                     urls = item.thumbUrls + item.urls,
-                    contentDescription = item.name,
+                    contentDescription = item.title.ifBlank { item.name },
                     modifier = Modifier.fillMaxWidth().height(330.dp),
                     contentScale = ContentScale.Fit,
                     zoomable = true,
                     decodeSize = 1536,
                 )
                 Spacer(Modifier.height(8.dp))
+                Text(
+                    item.title.ifBlank { "未命名作品" },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.clickable { onAuthorClick(item.author) },

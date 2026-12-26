@@ -65,6 +65,7 @@
   <div style="display:flex;gap:10px;align-items:center;margin:14px 0;flex-wrap:wrap">
     <label class="mut">作者筛选：</label>
     <select id="authorSel"><option value="">全部</option></select>
+    <input id="q" type="search" placeholder="搜索作品名 / 作者" style="flex:1;min-width:180px;color:#0a1020;background:#fff" />
     <span class="mut" id="status"></span>
   </div>
   <div id="adminBar" style="margin:10px 0;display:none;gap:8px;flex-wrap:wrap">
@@ -134,8 +135,9 @@
   function fetchJsonFast(url, ms){
     return new Promise(function(resolve,reject){
       var ctl=null, timer=null;
+      var limit=ms||9000;
       try{ ctl=new AbortController(); }catch(e){}
-      timer=setTimeout(function(){ if(ctl) ctl.abort(); reject(new Error("timeout")); }, ms||3500);
+      timer=setTimeout(function(){ if(ctl) ctl.abort(); reject(new Error("timeout")); }, limit);
       fetch(url,{cache:"no-store",signal:ctl?ctl.signal:undefined}).then(function(r){
         clearTimeout(timer);
         if(!r.ok) throw new Error("HTTP "+r.status);
@@ -146,20 +148,21 @@
   function raceJson(urls, ms){
     return new Promise(function(resolve,reject){
       var done=false, failed=0, total=urls.length;
+      var limit=ms||9000;
       urls.forEach(function(u){
-        fetchJsonFast(u, ms).then(function(j){
+        fetchJsonFast(u, limit).then(function(j){
           if(done) return; done=true; resolve(j);
         }).catch(function(){
           failed++;
           if(!done && failed>=total){ done=true; reject(new Error("所有镜像均不可用")); }
         });
       });
-      setTimeout(function(){ if(!done){ done=true; reject(new Error("加载超时")); } }, (ms||3500)+600);
+      setTimeout(function(){ if(!done){ done=true; reject(new Error("加载超时")); } }, limit+800);
     });
   }
 
   function loadSource(ix){
-    return raceJson(ix.urls, 3500).then(function(j){
+    return raceJson(ix.urls, 9000).then(function(j){
       var items=(j&&j.items)||[];
       return items.map(function(it){
         return {
@@ -451,9 +454,20 @@
 
   function render(){
     var au=$("authorSel").value;
-    var rows=au?all.filter(function(x){return x.author===au;}):all;
+    var q=($("q").value||"").trim().toLowerCase();
+    var rows=all.filter(function(x){
+      if(au&&x.author!==au)return false;
+      if(!q)return true;
+      return String(x.title||"").toLowerCase().indexOf(q)>=0 ||
+        String(x.author||"").toLowerCase().indexOf(q)>=0 ||
+        String(x.path||"").toLowerCase().indexOf(q)>=0;
+    });
     shown=rows.slice();
-    if(!rows.length){$("grid").innerHTML='<div class="empty">暂无图片。</div>';$("status").textContent="共 "+all.length+" 张。";return;}
+    if(!rows.length){
+      $("grid").innerHTML='<div class="empty">'+(all.length?"没有匹配的作品，换个关键词试试。":"暂无图片。")+'</div>';
+      $("status").textContent=all.length?("共 "+all.length+" 张，匹配 0 张。"):"共 0 张。";
+      return;
+    }
     /* 按批次（同作者+ts差<5s）分组 */
     rows=rows.slice().sort(function(a,b){return (a.ts||0)-(b.ts||0);});
     var groups=[];var cur=null;
@@ -477,12 +491,13 @@
         '<div class="bd"><div class="t">'+esc(x.title||x.path)+'</div><div class="m">'+esc(x.author||"匿名")+(x.price?" · "+esc(x.price)+" 额度":"")+" · "+esc(fmtTs(x.ts))+'</div>'+
         '<button class="dl" data-dl="'+esc(x.path)+'">下载原图</button>'+delBtn+'</div></div>';
     }).join("");
-    $("status").textContent="共 "+rows.length+" 张。";
+    $("status").textContent=(au||q)?("匹配 "+rows.length+" 张 / 共 "+all.length+" 张。"):("共 "+rows.length+" 张。");
   }
 
   function find(path){for(var i=0;i<all.length;i++)if(all[i].path===path)return all[i];return null;}
 
   $("authorSel").addEventListener("change",render);
+  $("q").addEventListener("input",render);
   $("adminSave").addEventListener("click",function(){setTok($("adminTok").value.trim());alert(tok()?"令牌已保存，可删除图片。":"已清除令牌。");render();});
   $("grid").addEventListener("click",function(e){
     var d=e.target.closest("[data-dl]");

@@ -421,9 +421,18 @@ object DeviceCapabilities {
      * mid-diffusion (code 137), so we fall to the smallest stable SD1.5 canvas.
      */
     fun extremeLowRam(context: Context): Boolean {
-        if (is64Bit()) return false
+        // 2026-12: 16GB 存储 / 3GB 运存的低配机很多是 64 位系统。以前这里只认
+        // 32 位，导致 3GB 的 64 位机仍按 384 长边出图，很容易被 LMK 杀掉后
+        // 显示“不可用”。按物理内存判断，3.5GB 以下统一进低内存保护档。
         val total = totalRamBytes(context)
+        if (total <= 0L) return false
         return total <= 3500L * 1024 * 1024 // ~3.4GB
+    }
+
+    /** 剩余空间紧张的 16GB 存储机型：应缩小图片/HTTP 缓存，避免把空间吃满。 */
+    fun lowStorage(context: Context): Boolean {
+        val free = freeStorageBytes(context)
+        return free in 1L..(4L * 1024 * 1024 * 1024)
     }
 
     fun sd15LongEdgeForRam(context: Context): Int {

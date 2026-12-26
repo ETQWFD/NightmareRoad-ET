@@ -78,22 +78,26 @@ private fun loadAll(context: Context): List<AnnouncementItem> {
     val store = SecureTokenStore(context)
     var tok = store.token(CloudConfig.Provider.GITHUB)
     if (tok.isNullOrBlank()) tok = io.github.xororz.localdream.BuildConfig.GALLERY_TOKEN
-    if (tok.isNullOrBlank()) return emptyList()
+    // et.279: 没有令牌也应能看公开公告；镜像本身不需要鉴权。
     val repo = "ETQWFD/NightmareRoad-ET-ratings"
     // et.147: 国内 API 被墙时用镜像拉 index.json 与公告正文。
-    fun mirrorUrls(file: String) = listOf(
-        // 2026-11：jsDelivr 在国内通常可用且不需要鉴权；把它放第一位，
-        // 后面才是 gitmirror / statically / gh-proxy / raw。
+    fun mirrorUrls(file: String) = if (file == "index.json") listOf(
+        // et.279: index.json 不走 jsDelivr 首位，避免拿到旧索引看不到新公告。
+        "https://gh-proxy.com/https://raw.githubusercontent.com/$repo/main/announcements/$file",
+        "https://cdn.statically.io/gh/$repo@main/announcements/$file",
+        "https://raw.githubusercontent.com/$repo/main/announcements/$file",
+        "https://cdn.jsdelivr.net/gh/$repo@main/announcements/$file",
+    ) else listOf(
+        // 2026-11：jsDelivr 在国内通常可用且不需要鉴权；把它放第一位。
         "https://cdn.jsdelivr.net/gh/$repo@main/announcements/$file",
         "https://gh-proxy.com/https://raw.githubusercontent.com/$repo/main/announcements/$file",
         "https://cdn.statically.io/gh/$repo@main/announcements/$file",
         "https://raw.githubusercontent.com/$repo/main/announcements/$file",
-        "https://gh-proxy.com/https://raw.githubusercontent.com/$repo/main/announcements/$file",
     )
     fun httpGet(url: String): Pair<Int, String> {
         return try {
             val c = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-                connectTimeout = 6000; readTimeout = 6000
+                connectTimeout = 8000; readTimeout = 15000
                 setRequestProperty("Accept", "application/vnd.github+json")
                 // 2026-11：只对 GitHub 官方域名带令牌。把 token 发给 jsDelivr /
                 // gitmirror / gh-proxy 这类第三方镜像既不安全，也会被对方拒（403），

@@ -69,8 +69,8 @@ object AppUpdater {
         OkHttpClient.Builder()
             // 2026-11：更新检查原来 20s/60s，镜像不通时用户要干等一分多钟；
             // 取版本号只需要几十 KB，6s/12s 足够，失败立刻换下一通道。
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(18, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
