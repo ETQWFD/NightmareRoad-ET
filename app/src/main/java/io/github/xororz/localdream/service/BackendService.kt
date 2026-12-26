@@ -75,7 +75,7 @@ class BackendService : Service() {
         // et.280: Nightmare's backend is built against QAIRT 2.49 headers and
         // runs with the all-in-one QAIRT 2.51 runtime; 2.51 skels match the ABI
         // 111 DiT engine. Bumping the stamp wipes the old 2.50 runtime once.
-        private const val RUNTIME_VERSION = "qnn_2_51_0_260929_dit_abi111"
+        private const val RUNTIME_VERSION = "qnn_2_51_0_260929_dit_abi111_arch3"
         // Legacy DiT skels (v79/v81) for the old ABI 5 engine kept in
         // nativeLibraryDir for our local Anima-DiT (animadit) pipeline.
         private const val LEGACY_SKELS_DIR = "dit_legacy_skels"
@@ -471,6 +471,22 @@ class BackendService : Service() {
             // 随后正常完成运行目录准备，由 sd15cpu / GPU 出图。
             prepareQnnLibrariesBestEffort(runtimeDir)
             prepareDitLibrariesBestEffort(runtimeDir)
+            // et.281: et.280 的 MNN 未编译 Vulkan 后端，之前把 OpenCL 失败
+            // 后的 gpu_backend 写成 vulkan 实际上是无效的，部分设备会一路
+            // 被判成 gpu_unstable。新版真实编入 Vulkan，升级后一次性清掉旧
+            // 降级标记，让这些机器重新尝试 GPU（失败仍会自动回 CPU）。
+            runCatching {
+                val sp = getSharedPreferences("app_prefs", MODE_PRIVATE)
+                if (sp.getInt("gpu_engine_generation", 0) < 281) {
+                    sp.edit()
+                        .putBoolean("gpu_unstable", false)
+                        .putBoolean("opencl_unstable", false)
+                        .remove("gpu_backend")
+                        .putInt("gpu_engine_generation", 281)
+                        .apply()
+                    Log.i(TAG, "Reset legacy GPU fallback state for et.281 (Vulkan backend enabled)")
+                }
+            }
             // et.280: old ABI 5 skels for the built-in animadit fallback live in
             // their own directory so the new ABI 111 skels cannot be loaded by
             // the old engine (the FastRPC reply formats differ).
@@ -513,31 +529,76 @@ class BackendService : Service() {
             }
             return
         }
-        val qnnAssets = try { assets.list("qnnlibs") } catch (e: Exception) {
+        val qnnAssets = try { assets.list("qnnlibs")?.toList() } catch (e: Exception) {
             Log.w(TAG, "QNN assets missing in APK; falling back to CPU/GPU", e); null
         }
         if (qnnAssets.isNullOrEmpty()) {
             Log.w(TAG, "QNN assets empty; will use CPU/GPU")
             return
         }
+        // et.281: Nightmare 官方 QnnPack 只部署共享 pair + 本机 HTP 架构的
+        // so/skel/stub 三件套（别家架构的 Skel/Stub 在部分芯片上会导致
+        // NPU 初始化直接失败）。这里按同一张 SOC_TO_ARCH 表挑文件；未知
+        // 芯片仍部署全部 23 个，让 QNN 运行时自行按硬件分派。
+        val arch = io.github.xororz.localdream.utils.DeviceCapabilities.qnnHtpArch()
+        val archNames = if (arch != null) listOf(
+            "libQnnHtpV$arch.so",
+            "libQnnHtpV${arch}Skel.so",
+            "libQnnHtpV${arch}Stub.so",
+        ) else emptyList()
+        val sharedNames = listOf("libQnnHtp.so", "libQnnSystem.so")
+        val wanted: List<String> = if (archNames.isNotEmpty() &&
+            archNames.all { it in qnnAssets } && sharedNames.all { it in qnnAssets }
+        ) {
+            sharedNames + archNames
+        } else {
+            qnnAssets
+        }
+        Log.i(TAG, "QNN staging: arch=${arch ?: "unknown(all)"} files=${wanted.size}/${qnnAssets.size}: ${wanted.joinToString()}")
         var copied = 0
         try {
-            qnnAssets.forEach { fileName ->
+            // 清掉运行目录里上一版本/旧 SDK 或非本机架构的 QNN 分派库，
+            // 只保留本次要部署的文件。DiT skels 由下一步统一复制。
+            val keep = wanted.toSet()
+            val archFileRegex = Regex("libQnnHtpV\\d+(?:Skel|Stub)?\\.so")
+            runtimeDir.listFiles()?.forEach { f ->
+                if (f.isFile && archFileRegex.matches(f.name) && f.name !in keep) {
+                    f.delete()
+                    Log.i(TAG, "QNN staging removed stale ${f.name}")
+                }
+            }
+            val apkUpdateTime = runCatching {
+                packageManager.getPackageInfo(packageName, 0).lastUpdateTime
+            }.getOrDefault(0L)
+            wanted.forEach { fileName ->
                 val targetLib = File(runtimeDir, fileName)
-                val assetSize = assets.open("qnnlibs/$fileName").use { it.available().toLong() }
-                val needsCopy = !targetLib.exists() || targetLib.length() != assetSize
+                // et.281: 不再依赖 AssetInputStream.available()（压缩资产上不可靠，
+                // 曾导致每次启动都重抄全部库）。APK 更新后 lastUpdateTime 会变；
+                // 先写 .part 再原子改名，避免残留半截 .so 被 dlopen 后 SIGSEGV。
+                val needsCopy = !targetLib.isFile || targetLib.length() <= 0L ||
+                    targetLib.lastModified() < apkUpdateTime
                 if (needsCopy) {
+                    val part = File(runtimeDir, "$fileName.part")
+                    part.delete()
                     assets.open("qnnlibs/$fileName").use { input ->
-                        targetLib.outputStream().use { output -> input.copyTo(output) }
+                        part.outputStream().use { output -> input.copyTo(output) }
                     }
+                    if (targetLib.exists()) targetLib.delete()
+                    if (!part.renameTo(targetLib)) {
+                        part.delete()
+                        throw java.io.IOException("cannot rename $fileName.part -> $fileName")
+                    }
+                    targetLib.setLastModified(System.currentTimeMillis())
                 }
                 targetLib.setReadable(true, true)
                 targetLib.setExecutable(true, true)
-                copied++
+                if (targetLib.isFile && targetLib.length() > 0L) {
+                    copied++
+                }
             }
         } catch (e: Exception) {
             // 磁盘满 / IO 中断 / 单文件损坏：不阻断，回退 CPU/GPU。
-            Log.e(TAG, "QNN copy failed ($copied/${qnnAssets.size}); using CPU/GPU", e)
+            Log.e(TAG, "QNN copy failed ($copied/${wanted.size}); using CPU/GPU", e)
             runCatching {
                 io.github.xororz.localdream.cloud.LogHub.log(
                     io.github.xororz.localdream.cloud.LogHub.Category.ENGINE,
@@ -546,11 +607,11 @@ class BackendService : Service() {
             }
             return
         }
-        if (copied == qnnAssets.size) {
+        if (copied == wanted.size) {
             qnnLibsReady = true
-            Log.i(TAG, "QNN libraries prepared in runtime directory")
+            Log.i(TAG, "QNN libraries prepared (arch=${arch ?: "all"}, $copied files)")
         } else {
-            Log.w(TAG, "QNN incomplete ($copied/${qnnAssets.size}); using CPU/GPU")
+            Log.w(TAG, "QNN incomplete ($copied/${wanted.size}); using CPU/GPU")
         }
     }
 
@@ -665,6 +726,23 @@ class BackendService : Service() {
                 )
             }
             backendType = "sd15cpu"
+        }
+
+        // et.281: SDXL / Anima 的 QNN 管线没有 CPU 等价回退，QNN 运行库没
+        // 准备好（磁盘不足/复制失败）时直接启动只会白白崩一次。这里给出
+        // 明确原因，而不是让用户看到“引擎启动后退出”。
+        if ((backendType == "sdxl" || backendType == "anima") &&
+            (!io.github.xororz.localdream.utils.DeviceCapabilities.hasQnnNpu() || !qnnLibsReady)
+        ) {
+            Log.w(TAG, "$backendType requested but QNN runtime unavailable/ready=$qnnLibsReady")
+            updateState(
+                BackendState.Error(
+                    "NPU 运行库未就绪（${backendType} 模型依赖骁龙 Hexagon NPU）：请确认使用 64 位骁龙 8 Gen 3 及以上机型，" +
+                        "并清理存储空间后重试；也可先改用 SD1.5 CPU/GPU 模型出图。",
+                    modelId,
+                ),
+            )
+            return false
         }
 
         // 2026-11：DiT（Z-Image / FLUX.2 / Qwen Image）只有 arm64 + 8 Elite
@@ -996,6 +1074,11 @@ class BackendService : Service() {
                     else -> "opencl"
                 }
                 env["SD_MNN_GPU"] = want
+                if (gpuPref == "cpu") {
+                    // 明确降级到 CPU：即使请求仍带 use_opencl，也不给 MNN 机会再撞坏驱动。
+                    env["MNN_FORCE_CPU"] = "1"
+                    env["MNN_GPU_POLICY"] = "0"
+                }
                 Log.i(TAG, "MNN GPU backend = $want (vulkanApi=${io.github.xororz.localdream.utils.DeviceCapabilities.vulkanMajorVersion(this)})")
             }
             if (isMediaTek) {
@@ -1018,6 +1101,21 @@ class BackendService : Service() {
                 }
             }
             Log.i(TAG, "engine threads: RAYON/OMP=$bigCores of ${Runtime.getRuntime().availableProcessors()} cores (big-core count by max-freq)")
+            // et.281: 非 DiT 的 QNN 模型（SD1.5 NPU / SDXL / Anima）除了
+            // DSP_LIBRARY_PATH 外也补齐 ADSP_LIBRARY_PATH 和平台默认 skel
+            // 搜索路径。部分 ColorOS/OnePlus/荣耀 ROM 只认 ADSP_LIBRARY_PATH；
+            // 之前只给 DiT 设置，这些机器上 SD1.5 NPU 会报 NPU 初始化失败。
+            if (backendType == "sd15npu" || backendType == "sdxl" || backendType == "anima") {
+                val qnnDspPath = listOf(
+                    runtimeDir.absolutePath,
+                    "/vendor/lib/rfsa/adsp",
+                    "/vendor/dsp/cdsp",
+                    "/dsp",
+                ).joinToString(";")
+                env["ADSP_LIBRARY_PATH"] = qnnDspPath
+                env["DSP_LIBRARY_PATH"] = qnnDspPath
+                Log.i(TAG, "QNN NPU runtime: ADSP/DSP_LIBRARY_PATH=$qnnDspPath")
+            }
             if (usingDit) {
                 // ggml-hexagon asks FastRPC for its skel by bare name, so both
                 // the directory holding the matching skels and the platform

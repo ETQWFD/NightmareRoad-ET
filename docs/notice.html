@@ -101,6 +101,8 @@
 
       <p>停更原因：作者目前还有一个 <strong>AbyssSeek 模型项目</strong>正在内测和训练中，时间与精力都比较紧张，希望大家理解。如果想参与 AbyssSeek 内测，可以联系群主咨询。</p>
 
+      <p><strong>et.281（build 355）已发布：</strong>重点修复官方 CPU / NPU 引擎不可用与出图偏慢：重写大核识别，骁龙 8 Elite / 天玑 9400 不再只用 2 线程（最高 6 线程）；重编 Nightmare 后端真实启用 MNN Vulkan 回退，OpenCL 失败后可真正切 Vulkan 或自动回 CPU；QNN NPU 按本机 HTP 架构只部署共享库 + 本机三件套（约 35MB，原 168MB），补齐 ADSP_LIBRARY_PATH 等路径并改为原子写入；新增 SM8975 档位并修复 SOC_MODEL 为空/带后缀机型的误判。QNN NPU 仅骁龙 Hexagon 可用，天玑/麒麟/Exynos 走 MNN GPU/CPU；官方十几秒数据来自骁龙 8 Elite 的 QNN NPU。软件仍计划暂时停更，更新/反馈/内测请升级最新版后加 QQ 群 853129623。</p>
+
       <p><strong>et.280（build 354）已发布：</strong>已完整克隆并核验 Nightmare 作者仓库 <code>AbrahamPaulJ/nightmare-mobile</code>、<code>npuforge</code>、<code>local-dream</code> 的图片生成后端源码，使用最新 Nightmare 后端源码编译替换软件内旧后端，并同步打包 QNN 2.51 运行时、ABI 111 DiT 引擎与 v69~v85 Hexagon skels；64 位设备默认使用 Nightmare 后端出图，修复旧引擎参数不兼容与出图后端缺失问题（Anima DiT 单文件保留内置回退）。</p>
 
       <p><strong>et.279（build 353）的修复继续保留：</strong>共享图片社区会显示用户发布的作品名，App 和网页版都可按作品名 / 作者搜索；16GB 存储 / 3GB 运存机型自动启用低内存保护档并收紧缓存，放宽 3G 弱网下社区、公告和更新检查的超时；软件内公告弹窗改为多镜像并发拉取，停更公告收不到的问题已修复。请通过首页或软件内“检查更新”升级到最新版本。</p>

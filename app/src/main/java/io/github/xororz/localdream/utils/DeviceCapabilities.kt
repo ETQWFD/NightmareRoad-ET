@@ -42,6 +42,27 @@ object DeviceCapabilities {
         return part >= 7350
     }
 
+    /**
+     * et.281：设备对应的 Hexagon HTP 架构号（68/69/73/75/79/81/85），与
+     * Nightmare 官方 DeviceProbe.SOC_TO_ARCH 表一致。用于只部署该机型需要的
+     * QNN stub/skel/so（官方同样按架构部署），既省约 160MB 存储和首启复制
+     * 时间，也避免把别的架构文件混进运行目录。未知芯片返回 null，调用方
+     * 会退回部署全部架构，由 QNN 自己按硬件分派（官方对未知芯片的做法）。
+     */
+    fun qnnHtpArch(): Int? {
+        if (!is64Bit() || socInfo.vendor != SocVendor.QUALCOMM) return null
+        return when (snapdragonPart()) {
+            8350 -> 68
+            8450, 8475 -> 69
+            8550, 8635, 7675, 8735 -> 73
+            8650 -> 75
+            8750 -> 79
+            8845, 8850 -> 81
+            8975 -> 85
+            else -> null
+        }
+    }
+
     // ---- Robust SoC / GPU identification ---------------------------------
     // Build.SOC_MODEL alone is unreliable: some ROMs (incl. certain Huawei /
     // custom Android 16 builds) leave it blank, and users then see a generic
@@ -404,9 +425,15 @@ object DeviceCapabilities {
             }
             if (freqs.size < 2) return@runCatching 4
             val maxF = freqs.maxOrNull() ?: return@runCatching 4
-            val big = freqs.count { it >= (maxF * 0.90).toInt() }
-            // Sanity: at least 2, never more than half+2 of cores, leave headroom for UI.
-            big.coerceAtLeast(2).coerceAtMost((Runtime.getRuntime().availableProcessors() / 2 + 2).coerceAtLeast(4))
+            // et.281：旧阈值 90% 在 8 Elite（2 颗 4.32GHz 超大核 + 6 颗
+            // 3.53GHz 性能核）上只数到 2 颗，天玑 9400（1 颗 3.62GHz +
+            // 3 颗 3.3GHz）更只剩 1 颗，导致 MNN/DiT 只用 2 线程，CPU/GPU
+            // 出图明显偏慢。70% 阈值把真正的性能核都纳入（排除 2GHz 级
+            // 能效核），再按“留 2 核给系统、最多 6 线程”封顶，既快又不卡 UI。
+            val big = freqs.count { it >= (maxF * 0.70).toInt() }
+            val procs = Runtime.getRuntime().availableProcessors().coerceAtLeast(4)
+            val cap = minOf(6, (procs - 2).coerceAtLeast(4))
+            big.coerceAtLeast(2).coerceAtMost(cap)
         }.getOrDefault(4)
     }
 

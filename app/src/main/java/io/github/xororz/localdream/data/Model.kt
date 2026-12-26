@@ -64,8 +64,14 @@ object PatchScanner {
     }
 }
 
-private fun getDeviceSoc(): String =
-    io.github.xororz.localdream.utils.DeviceCapabilities.socModel().ifBlank { "CPU" }
+private fun getDeviceSoc(): String {
+    val model = io.github.xororz.localdream.utils.DeviceCapabilities.socModel()
+    if (model.isNotBlank()) return model
+    // 有些 ROM 把 Build.SOC_MODEL 留空，只在 ro.board.platform 暴露代号；
+    // 这里回退到统一芯片识别结果，避免误判成非高通。
+    val part = io.github.xororz.localdream.utils.DeviceCapabilities.snapdragonPart()
+    return if (part != null) "SM$part" else "CPU"
+}
 
 @Immutable
 data class DownloadProgress(
@@ -91,6 +97,10 @@ val chipsetModelSuffixes = mapOf(
     "SM8850P" to "8gen2",
     "SM8735" to "8gen2",
     "SM8845" to "8gen2",
+    // et.281: 8 Elite Gen 6 (SM8975) 与 SM8845 一样是 8MB VTCM + v85 HTP；
+    // 此前没有表项，会落到 _min 档，在 8 Elite 级芯片上白白慢一截。
+    "SM8975" to "8gen2",
+    "SM8975P" to "8gen2",
 )
 
 sealed class DownloadResult {
@@ -461,22 +471,26 @@ data class Model(
             return getChipsetSuffix(soc) != null
         }
 
-        fun isQualcommDevice(): Boolean {
-            val soc = getDeviceSoc().uppercase()
-            val prefixes = listOf(
-                "SM", "QCS", "QCM", "CQ", "IPQ", "SXR", "AIC", "SSG",
-                "SC", "SA", "SDM", "MSM", "QRB", "X1E", "X1P",
-            )
-            return prefixes.any { soc.startsWith(it) }
-        }
+        fun isQualcommDevice(): Boolean =
+            io.github.xororz.localdream.utils.DeviceCapabilities.socInfo.vendor ==
+                io.github.xororz.localdream.utils.DeviceCapabilities.SocVendor.QUALCOMM
 
         fun getChipsetSuffix(soc: String): String? {
-            if (soc in chipsetModelSuffixes) {
-                return chipsetModelSuffixes[soc]
+            val raw = soc.uppercase().trim()
+            // et.281: Build.SOC_MODEL 在不同 ROM 上可能是 "SM8650-AB"、
+            // "SM8650P" 或小写；先按去掉后缀的完整型号查表，再按数字部分兜底，
+            // 避免旗舰被误当成 "SM" 默认的 _min 档。
+            val base = raw.substringBefore("-").substringBefore(" ").trim()
+            chipsetModelSuffixes[raw]?.let { return it }
+            chipsetModelSuffixes[base]?.let { return it }
+            val part = Regex("SM\\D{0,2}(\\d{4})").find(raw)?.groupValues?.get(1)?.toIntOrNull()
+            val byPart = when (part) {
+                8450, 8475 -> "8gen1"
+                8550, 8650, 8750, 8850, 8735, 8845, 8975 -> "8gen2"
+                else -> null
             }
-            if (soc.startsWith("SM")) {
-                return "min"
-            }
+            if (byPart != null) return byPart
+            if (base.startsWith("SM")) return "min"
             return null
         }
 
