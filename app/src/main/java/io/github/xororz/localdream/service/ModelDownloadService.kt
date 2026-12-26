@@ -250,6 +250,7 @@ class ModelDownloadService : Service() {
         const val TYPE_CONVERT_SD = "convert_sd"
         const val EXTRA_CONVERT_PATH = "convert_path"
         const val EXTRA_CLIP_SKIP = "clip_skip"
+        const val EXTRA_CONVERT_TIER = "convert_tier"
 
         // Package downloaded as individual files instead of one zip. A DiT
         // package is many gigabytes, and unzipping one needs the archive and its
@@ -321,8 +322,9 @@ class ModelDownloadService : Service() {
                     val convertPath =
                         intent.getStringExtra(EXTRA_CONVERT_PATH) ?: return START_NOT_STICKY
                     val clipSkip = intent.getIntExtra(EXTRA_CLIP_SKIP, 1)
+                    val tier = intent.getStringExtra(EXTRA_CONVERT_TIER) ?: "medium"
                     startForeground(NOTIFICATION_ID, createNotification(modelName, 0f))
-                    startConvertDownload(modelId, modelName, convertPath, clipSkip)
+                    startConvertDownload(modelId, modelName, convertPath, clipSkip, tier)
                 } else {
                     val fileUrl =
                         intent.getStringExtra(EXTRA_FILE_URL) ?: return START_NOT_STICKY
@@ -1064,6 +1066,7 @@ class ModelDownloadService : Service() {
         modelName: String,
         convertPath: String,
         clipSkip: Int,
+        tier: String,
     ) {
         convertCancelled = false
         downloadJob?.cancel()
@@ -1106,6 +1109,8 @@ class ModelDownloadService : Service() {
                     onStart = {},
                     onSuccess = { ok = true },
                     onError = { msg -> failure = msg },
+                    tier = tier,
+                    allowReservedId = true,
                 )
                 if (!ok) throw Exception(failure ?: getString(R.string.conversion_need_sd15))
 

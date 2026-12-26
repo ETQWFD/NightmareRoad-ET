@@ -202,7 +202,7 @@ data class Model(
             else -> "sd15npu"
         }
 
-    fun startDownload(context: Context) {
+    fun startDownload(context: Context, convertTier: String = "medium") {
         // Raw checkpoint that is converted on device: handled by the foreground
         // convert-download path (resumable download + native conversion).
         if (convertSourceUrl.isNotEmpty()) {
@@ -216,6 +216,7 @@ data class Model(
                 )
                 putExtra(ModelDownloadService.EXTRA_CONVERT_PATH, convertSourceUrl)
                 putExtra(ModelDownloadService.EXTRA_CLIP_SKIP, 1)
+                putExtra(ModelDownloadService.EXTRA_CONVERT_TIER, convertTier)
             }
             context.startForegroundService(intent)
             return
@@ -669,7 +670,25 @@ data class Model(
         }
 
         fun hasConvertedSd15Outputs(modelDir: File): Boolean {
+            if (!modelDir.isDirectory) return false
+            // et.282: 精简版转换后会删除 VAE 编码器（后端自动 --no_img2img），
+            // 不能再用旧清单把它误判成“未完成”而隐藏。
+            val tier = conversionTier(modelDir)
+            if (tier == "lite") {
+                val liteRequired = MNN_REQUIRED.filter { it != "vae_encoder.mnn.weight" }
+                return liteRequired.all { name ->
+                    File(modelDir, name).let { it.isFile && it.length() > 0L }
+                } && File(modelDir, "clip_v2.mnn").isFile &&
+                    File(modelDir, "unet.mnn").isFile &&
+                    File(modelDir, "vae_decoder.mnn").isFile
+            }
             return hasCompleteSdPackage(modelDir, qnn = false)
+        }
+
+        fun conversionTier(modelDir: File): String {
+            return runCatching {
+                File(modelDir, "tier.txt").readText().trim().lowercase()
+            }.getOrDefault("").ifBlank { "medium" }
         }
 
         // et.44: the engine's direct-load sd15cpu layout (main.cpp:418-442). Used to

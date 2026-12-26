@@ -862,7 +862,12 @@ class BackendService : Service() {
             }
 
             val preferences = this.getSharedPreferences("app_prefs", MODE_PRIVATE)
-            val useImg2img = preferences.getBoolean("use_img2img", true)
+            // et.282: 精简档位已删除 VAE encoder，加载时必须自动 --no_img2img，
+            // 否则引擎会因为缺 vae_encoder 启动失败。
+            val modelTier = runCatching {
+                File(Model.getModelsDir(this), "$modelId/tier.txt").readText().trim().lowercase()
+            }.getOrDefault("")
+            val useImg2img = preferences.getBoolean("use_img2img", true) && modelTier != "lite"
             // Part of the config (captured at command time in parseConfig) so
             // reconcile() restarts the process when the bind address
             // requirement changes instead of reusing a mismatched one.

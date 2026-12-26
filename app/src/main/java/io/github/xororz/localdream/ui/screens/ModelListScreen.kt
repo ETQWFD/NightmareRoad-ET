@@ -126,6 +126,14 @@ import kotlinx.coroutines.withContext
 
 data class LoRAFile(val uri: Uri, val weight: Float = 1.0f)
 
+// et.282: 用户本地导入的模型名可能和内置模型 id 相同（如 chilloutmix /
+// anythingv5）。以前直接禁用导入按钮并在扫描时跳过该目录，表现为“导入不了”。
+// 自定义导入自动改用独立目录 <name>_custom，显示名仍保留用户输入。
+private fun resolveCustomModelId(modelName: String): String {
+    val base = modelName.trim().replace(" ", "").ifBlank { "model" }
+    return if (ModelRepository.isReservedModelId(base)) "${base}_custom" else base
+}
+
 private fun getCleanFileName(uri: Uri): String {
     val fileName = uri.lastPathSegment ?: "Unknown file"
     return if (fileName.startsWith("primary:")) {
@@ -400,6 +408,7 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
     var showEmbeddingManagerDialog by remember { mutableStateOf(false) }
     var showCustomModelDialog by remember { mutableStateOf(false) }
     var showUrlImportDialog by remember { mutableStateOf(false) }
+    var pendingTierModel by remember { mutableStateOf<Model?>(null) }
     var showAddMenu by remember { mutableStateOf(false) }
     var showLogsPage by remember { mutableStateOf(false) }
     var showUploadImages by remember { mutableStateOf(false) }
@@ -434,11 +443,16 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
     LaunchedEffect(convertState) {
         when (val s = convertState) {
             is io.github.xororz.localdream.service.ConvertManager.UiState.Success -> {
+                isConverting = false
+                conversionProgress = ""
                 modelRepository.refreshAllModels()
                 io.github.xororz.localdream.service.ConvertManager.idle()
                 snackbarHostState.showSnackbar("模型转换完成，可开始生成")
             }
             is io.github.xororz.localdream.service.ConvertManager.UiState.Failed -> {
+                isConverting = false
+                conversionProgress = ""
+                modelRepository.refreshAllModels()
                 io.github.xororz.localdream.service.ConvertManager.idle()
                 snackbarHostState.showSnackbar("转换失败：${s.reason}")
             }
@@ -510,7 +524,12 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                 }
 
                 is ModelDownloadService.DownloadState.Success -> {
-                    modelRepository.refreshModelState(state.modelId)
+                    // et.282: 转换结束必须先撤掉遮罩；同时全量刷新，才能把新转换
+                    // 出来的自定义/内置模型真正加入列表（旧版 refreshModelState
+                    // 找不到新 id 也不刷新列表，且 isConverting 永远为 true）。
+                    isConverting = false
+                    conversionProgress = ""
+                    modelRepository.refreshAllModels()
                     downloadingModel = null
                     currentProgress = null
                     // Fire-and-forget so the snackbar's display time does not
@@ -519,12 +538,17 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                 }
 
                 is ModelDownloadService.DownloadState.Error -> {
+                    isConverting = false
+                    conversionProgress = ""
                     downloadingModel = null
                     currentProgress = null
                     downloadError = state.message
+                    scope.launch { modelRepository.refreshAllModels() }
                 }
 
                 is ModelDownloadService.DownloadState.Idle -> {
+                    isConverting = false
+                    conversionProgress = ""
                     if (downloadingModel != null) {
                         downloadingModel = null
                         currentProgress = null
@@ -615,10 +639,9 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
 
     // 2026-11：天玑/非骁龙设备没有 Hexagon NPU，NPU 包必然报“后端启动失败”。
     // 直接把标签标成不可用，并在顶部给出该用哪个模型，避免用户反复下 NPU 包再闪退。
-    val npuUnavailable = !io.github.xororz.localdream.utils.DeviceCapabilities.hasQnnNpu()
     val tabTitles = listOf(
         stringResource(R.string.cpu_models),
-        if (npuUnavailable) stringResource(R.string.npu_models) + "（本机不支持）" else stringResource(R.string.npu_models),
+        stringResource(R.string.npu_models),
         stringResource(R.string.dit_models),
     )
 
@@ -1171,13 +1194,13 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
         CustomModelDialog(
             context,
             onDismiss = { showCustomModelDialog = false },
-            onModelAdded = { modelName, fileUri, clipSkip, loraFiles ->
+            onModelAdded = { modelName, fileUri, clipSkip, loraFiles, tier ->
                 showCustomModelDialog = false
                 io.github.xororz.localdream.utils.BatteryOptimization.ensureIgnoring(context)
                 // et.28: conversion runs inside ConvertService's own service scope,
                 // not this UI coroutine, so leaving the page does not cancel it.
                 io.github.xororz.localdream.service.ConvertService.start(
-                    context, modelName, fileUri, clipSkip,
+                    context, modelName, fileUri, clipSkip, loraFiles, tier,
                 )
             },
         )
@@ -1196,11 +1219,16 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                     }
                     modelRepository.refreshAllModels()
                     io.github.xororz.localdream.utils.BatteryOptimization.ensureIgnoring(context)
-                    modelRepository.models.firstOrNull { it.id == entry.id }
-                        ?.startDownload(context)
-                    snackbarHostState.showSnackbar(
-                        context.getString(R.string.url_import_started),
-                    )
+                    val imported = modelRepository.models.firstOrNull { it.id == entry.id }
+                    if (imported != null && imported.convertSourceUrl.isNotEmpty()) {
+                        // et.282: 原始 safetensors 链接先让用户选精简/中等/完整档位。
+                        pendingTierModel = imported
+                    } else {
+                        imported?.startDownload(context)
+                        snackbarHostState.showSnackbar(
+                            context.getString(R.string.url_import_started),
+                        )
+                    }
                 }
             },
         )
@@ -1328,6 +1356,24 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
         )
     }
 
+    fun beginModelDownload(target: Model, tier: String = "medium") {
+        pendingTierModel = null
+        showDownloadConfirm = null
+        downloadingModel = target
+        currentProgress = null
+        isConverting = false
+        conversionProgress = ""
+        target.startDownload(context, tier)
+    }
+
+    pendingTierModel?.let { model ->
+        ConvertTierDialog(
+            modelName = model.name,
+            onDismiss = { pendingTierModel = null },
+            onSelected = { tier -> beginModelDownload(model, tier) },
+        )
+    }
+
     showDownloadConfirm?.let { model ->
         // et.18: one gate pipeline for every non-CPU model — 32-bit ABI, NPU
         // generation, Android version, RAM and free storage — localized.
@@ -1370,12 +1416,13 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                         TextButton(
                             onClick = {
                                 val target = model
-                                showDownloadConfirm = null
-                                downloadingModel = target
-                                currentProgress = null
-                                isConverting = false
-                                conversionProgress = ""
-                                target.startDownload(context)
+                                if (target.convertSourceUrl.isNotEmpty()) {
+                                    // 下载完成后需要设备端转换：先弹出档位选择。
+                                    showDownloadConfirm = null
+                                    pendingTierModel = target
+                                } else {
+                                    beginModelDownload(target)
+                                }
                             },
                         ) { Text("仍然下载") }
                     } else {
@@ -1410,7 +1457,6 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                     TextButton(
                         onClick = {
                             val target = model
-                            showDownloadConfirm = null
                             // All downloads - including raw-checkpoint models
                             // that are converted on device - go through the
                             // foreground ModelDownloadService: live notification,
@@ -1418,11 +1464,13 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                             // and a half-model that never looks installed after a
                             // reboot. The downloadState collector below drives
                             // the progress / converting UI.
-                            downloadingModel = target
-                            currentProgress = null
-                            isConverting = false
-                            conversionProgress = ""
-                            target.startDownload(context)
+                            if (target.convertSourceUrl.isNotEmpty()) {
+                                // et.282: 原始 checkpoint 下载前弹出精简/中等/完整选择。
+                                showDownloadConfirm = null
+                                pendingTierModel = target
+                            } else {
+                                beginModelDownload(target)
+                            }
                         },
                     ) {
                         Text(stringResource(R.string.confirm))
@@ -1865,32 +1913,6 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                 }
             }
 
-            if (npuUnavailable) {
-                val socLabel = io.github.xororz.localdream.utils.DeviceCapabilities.vendorLabel()
-                val highEndMtk = io.github.xororz.localdream.utils.DeviceCapabilities
-                    .isHighEndMediaTek(context)
-                val lowRamNote = if (runCatching {
-                        io.github.xororz.localdream.utils.DeviceCapabilities.extremeLowRam(context)
-                    }.getOrDefault(false)
-                ) {
-                    "\n本机运行内存约 3GB（≤3.5GB），已自动启用低内存保护档：256 长边 / 6 步 / euler_a / 单张，可直接用 CPU Models 出图。"
-                } else {
-                    ""
-                }
-                Text(
-                    text = (if (highEndMtk) {
-                        "本机为 ${socLabel} 高端芯片：厂商 NPU 需要 NDA 授权的 NeuroPilot/DLA，第三方 App 无法直接调用；" +
-                            "已启用 Mali GPU(OpenCL) 加速跑 SD1.5（长边最高 512），GPU 驱动异常时会自动回 CPU，不需要 NPU 也能真实出图。"
-                    } else {
-                        "本机为 ${socLabel} 芯片：天玑/麒麟/Exynos 的 NPU 走厂商私有 NeuroPilot/DLA 栈，" +
-                            "需要 NDA 授权和预编译模型，第三方 App 无法直接调用，因此 NPU/DiT 模型会报“后端启动失败”。" +
-                            "已自动切到 CPU 引擎出图（SD1.5，长边自动压到 256–384、步数建议 8–12），可直接使用 CPU Models。"
-                    }) + lowRamNote,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
-                )
-            }
             OutlinedTextField(
                 value = modelSearchQuery,
                 onValueChange = { modelSearchQuery = it },
@@ -4352,13 +4374,16 @@ private fun AddModelOutlinedCard(label: String, onClick: () -> Unit, accent: Boo
 fun CustomNpuModelDialog(context: Context, onDismiss: () -> Unit, onModelAdded: (String, Uri) -> Unit) {
     var modelName by remember { mutableStateOf("") }
     var selectedZipUri by remember { mutableStateOf<Uri?>(null) }
-    val isIdReserved = modelName.isNotBlank() &&
-        ModelRepository.isReservedModelId(modelName.replace(" ", ""))
 
     val zipPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent(),
+        contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         uri?.let {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    it, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
             selectedZipUri = it
             if (modelName.isBlank()) {
                 getFileNameFromUri(context, it)?.let { fileName ->
@@ -4413,17 +4438,14 @@ fun CustomNpuModelDialog(context: Context, onDismiss: () -> Unit, onModelAdded: 
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.custom_model_name_hint)) },
-                    isError = isIdReserved,
-                    supportingText = if (isIdReserved) {
-                        { Text(stringResource(R.string.custom_model_id_reserved)) }
-                    } else {
-                        null
+                    supportingText = {
+                        Text("与内置模型同名时自动使用独立目录，不影响导入")
                     },
                 )
 
                 FilledTonalButton(
                     onClick = {
-                        zipPickerLauncher.launch("application/zip")
+                        zipPickerLauncher.launch(arrayOf("*/*"))
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -4451,11 +4473,11 @@ fun CustomNpuModelDialog(context: Context, onDismiss: () -> Unit, onModelAdded: 
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (modelName.isNotBlank() && selectedZipUri != null && !isIdReserved) {
+                    if (modelName.isNotBlank() && selectedZipUri != null) {
                         onModelAdded(modelName, selectedZipUri!!)
                     }
                 },
-                enabled = modelName.isNotBlank() && selectedZipUri != null && !isIdReserved,
+                enabled = modelName.isNotBlank() && selectedZipUri != null,
             ) {
                 Text(stringResource(R.string.add_model))
             }
@@ -4645,19 +4667,23 @@ fun UrlImportDialog(
 fun CustomModelDialog(
     context: Context,
     onDismiss: () -> Unit,
-    onModelAdded: (String, Uri, Int, List<LoRAFile>) -> Unit,
+    onModelAdded: (String, Uri, Int, List<LoRAFile>, String) -> Unit,
 ) {
     var modelName by remember { mutableStateOf("") }
     var selectedFileUri by remember { mutableStateOf<Uri?>(null) }
     var clipSkip by remember { mutableIntStateOf(1) }
     var selectedLoraFiles by remember { mutableStateOf<List<LoRAFile>>(emptyList()) }
-    val isIdReserved = modelName.isNotBlank() &&
-        ModelRepository.isReservedModelId(modelName.replace(" ", ""))
+    var showTierChoice by remember { mutableStateOf(false) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent(),
+        contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         uri?.let {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    it, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
             selectedFileUri = it
             if (modelName.isBlank()) {
                 getFileNameFromUri(context, it)?.let { fileName ->
@@ -4668,9 +4694,14 @@ fun CustomModelDialog(
     }
 
     val loraPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent(),
+        contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         uri?.let {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    it, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
             selectedLoraFiles = selectedLoraFiles + LoRAFile(it)
         }
     }
@@ -4696,11 +4727,8 @@ fun CustomModelDialog(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.custom_model_name_hint)) },
-                    isError = isIdReserved,
-                    supportingText = if (isIdReserved) {
-                        { Text(stringResource(R.string.custom_model_id_reserved)) }
-                    } else {
-                        null
+                    supportingText = {
+                        Text("与内置模型同名时自动使用独立目录，不影响导入")
                     },
                 )
 
@@ -4740,7 +4768,7 @@ fun CustomModelDialog(
 
                 FilledTonalButton(
                     onClick = {
-                        filePickerLauncher.launch("application/octet-stream")
+                        filePickerLauncher.launch(arrayOf("*/*"))
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -4775,7 +4803,7 @@ fun CustomModelDialog(
 
                     FilledTonalButton(
                         onClick = {
-                            loraPickerLauncher.launch("application/octet-stream")
+                            loraPickerLauncher.launch(arrayOf("*/*"))
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -4875,11 +4903,12 @@ fun CustomModelDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (modelName.isNotBlank() && selectedFileUri != null && !isIdReserved) {
-                        onModelAdded(modelName, selectedFileUri!!, clipSkip, selectedLoraFiles)
+                    if (modelName.isNotBlank() && selectedFileUri != null) {
+                        // et.282: 选完文件后弹出档位选择，再开始拷贝与转换。
+                        showTierChoice = true
                     }
                 },
-                enabled = modelName.isNotBlank() && selectedFileUri != null && !isIdReserved,
+                enabled = modelName.isNotBlank() && selectedFileUri != null,
             ) {
                 Text(stringResource(R.string.add_model))
             }
@@ -4888,6 +4917,83 @@ fun CustomModelDialog(
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
+        },
+    )
+
+    if (showTierChoice && selectedFileUri != null) {
+        ConvertTierDialog(
+            modelName = modelName.trim(),
+            onDismiss = { showTierChoice = false },
+            onSelected = { tier ->
+                showTierChoice = false
+                onModelAdded(modelName, selectedFileUri!!, clipSkip, selectedLoraFiles, tier)
+            },
+        )
+    }
+}
+
+@Composable
+fun ConvertTierDialog(
+    modelName: String,
+    onDismiss: () -> Unit,
+    onSelected: (String) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("选择模型转换档位") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (modelName.isNotBlank()) {
+                    Text(
+                        text = "模型：$modelName",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = "下载/导入完成后会按所选档位自动转换（同一套本地推理引擎，只决定保留哪些文件与功能）：",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                listOf(
+                    Triple(
+                        "lite",
+                        "精简版（最省空间）",
+                        "只保留文生图核心文件，删除 VAE 编码器；不支持图生图/重绘，适合 16GB 等小存储手机。",
+                    ),
+                    Triple(
+                        "medium",
+                        "中等版（推荐）",
+                        "保留图生图/重绘和 LoRA 所需的完整组件，删除原始 checkpoint；兼顾功能与空间。",
+                    ),
+                    Triple(
+                        "full",
+                        "完整版（最大）",
+                        "连同原始 .safetensors 与 LoRA 源文件一起保留，占用空间最大，便于以后重新转换或备份。",
+                    ),
+                ).forEach { (value, label, desc) ->
+                    OutlinedButton(
+                        onClick = { onSelected(value) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.Start,
+                        ) {
+                            Text(label, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                desc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
 }
@@ -4929,7 +5035,7 @@ suspend fun extractNpuModel(
             onProgress(context.getString(R.string.preparing_npu_model))
         }
 
-        val modelId = modelName.replace(" ", "")
+        val modelId = resolveCustomModelId(modelName)
 
         val modelsDir = io.github.xororz.localdream.utils.Storage.modelsDir(context)
         if (!modelsDir.exists()) {
@@ -5017,6 +5123,11 @@ suspend fun extractNpuModel(
         if (modelId != "upscaler_anime" && modelId != "upscaler_realistic") {
             val npuCustomFile = File(modelDir, "npucustom")
             npuCustomFile.createNewFile()
+            // 目录 id 与用户输入不同（如与内置重名自动加后缀）时保留显示名。
+            val displayName = modelName.trim()
+            if (displayName.isNotEmpty() && displayName != modelId) {
+                runCatching { File(modelDir, "name.txt").writeText(displayName) }
+            }
         }
 
         withContext(Dispatchers.Main) {
@@ -5025,7 +5136,7 @@ suspend fun extractNpuModel(
     } catch (e: Exception) {
         Log.e("NpuModelExtract", "Extraction failed", e)
 
-        val modelId = modelName.replace(" ", "")
+        val modelId = resolveCustomModelId(modelName)
         val modelDir = File(io.github.xororz.localdream.utils.Storage.modelsDir(context), modelId)
         if (modelDir.exists()) {
             modelDir.deleteRecursively()
@@ -5064,9 +5175,14 @@ fun EmbeddingManagerDialog(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val embeddingPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent(),
+        contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         uri?.let {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    it, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
             scope.launch {
                 importEmbedding(context, it, {
                     loadEmbeddings()
@@ -5237,7 +5353,7 @@ fun EmbeddingManagerDialog(
 
                 FilledTonalButton(
                     onClick = {
-                        embeddingPickerLauncher.launch("application/octet-stream")
+                        embeddingPickerLauncher.launch(arrayOf("*/*"))
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -5309,14 +5425,23 @@ suspend fun convertCustomModel(
     onStart: () -> Unit,
     onSuccess: () -> Unit,
     onError: (String) -> Unit,
+    tier: String = "medium",
+    allowReservedId: Boolean = false,
 ) = withContext(Dispatchers.IO) {
+    val normalizedTier = when (tier.lowercase()) {
+        "lite", "full" -> tier.lowercase()
+        else -> "medium"
+    }
+    val modelId = if (allowReservedId) {
+        modelName.trim().replace(" ", "").ifBlank { "model" }
+    } else {
+        resolveCustomModelId(modelName)
+    }
     try {
         withContext(Dispatchers.Main) {
             onStart()
             onProgress(context.getString(R.string.preparing_model))
         }
-
-        val modelId = modelName.replace(" ", "")
 
         val modelsDir = io.github.xororz.localdream.utils.Storage.modelsDir(context)
         if (!modelsDir.exists()) {
@@ -5328,6 +5453,13 @@ suspend fun convertCustomModel(
             modelDir.deleteRecursively()
         }
         modelDir.mkdirs()
+        // 自定义导入保留用户显示名（目录 id 可能因与内置重名被加后缀）。
+        if (!allowReservedId) {
+            val displayName = modelName.trim()
+            if (displayName.isNotEmpty() && displayName != modelId) {
+                runCatching { File(modelDir, "name.txt").writeText(displayName) }
+            }
+        }
 
         withContext(Dispatchers.Main) {
             onProgress(context.getString(R.string.copying_model_file))
@@ -5608,7 +5740,13 @@ suspend fun convertCustomModel(
         val (valid, invalidReason) = conversionIsValid()
         if (exitCode == 0 && valid) {
             val finishedFile = File(modelDir, "finished")
-            modelFile.delete()
+            // et.282: 按用户选择的档位收尾并写入 tier.txt，供扫描/后端加载读取。
+            //   lite   ：删除 VAE 编码器（图生图/重绘禁用，后端自动 --no_img2img）
+            //   medium ：保留图生图组件，删除源 checkpoint 与 LoRA 源文件
+            //   full   ：源 checkpoint 与 LoRA 源文件一并保留
+            if (normalizedTier != "full") {
+                modelFile.delete()
+            }
             val clipSkip1File = File(modelDir, "clip_skip_1.mnn")
             if (clipSkip1File.exists()) {
                 clipSkip1File.delete()
@@ -5617,17 +5755,23 @@ suspend fun convertCustomModel(
             if (clipSkip2File.exists()) {
                 clipSkip2File.delete()
             }
-
-            loraFiles.forEachIndexed { index, _ ->
-                val loraFile = File(modelDir, "lora.${index + 1}.safetensors")
-                val loraWeightFile = File(modelDir, "lora.${index + 1}.weight")
-                if (loraFile.exists()) {
-                    loraFile.delete()
-                }
-                if (loraWeightFile.exists()) {
-                    loraWeightFile.delete()
+            if (normalizedTier != "full") {
+                loraFiles.forEachIndexed { index, _ ->
+                    val loraFile = File(modelDir, "lora.${index + 1}.safetensors")
+                    val loraWeightFile = File(modelDir, "lora.${index + 1}.weight")
+                    if (loraFile.exists()) {
+                        loraFile.delete()
+                    }
+                    if (loraWeightFile.exists()) {
+                        loraWeightFile.delete()
+                    }
                 }
             }
+            if (normalizedTier == "lite") {
+                File(modelDir, "vae_encoder.mnn.weight").delete()
+                File(modelDir, "vae_encoder.mnn").delete()
+            }
+            runCatching { File(modelDir, "tier.txt").writeText(normalizedTier) }
 
             withContext(Dispatchers.Main) {
                 onSuccess()
@@ -5664,7 +5808,6 @@ suspend fun convertCustomModel(
     } catch (e: Exception) {
         Log.e("ModelConvert", "Conversion failed", e)
 
-        val modelId = modelName.replace(" ", "")
         val modelDir = File(io.github.xororz.localdream.utils.Storage.modelsDir(context), modelId)
         if (modelDir.exists()) {
             modelDir.deleteRecursively()
@@ -5769,6 +5912,7 @@ suspend fun downloadRemoteThenConvertModel(
             // convertCustomModel already invokes callbacks on the Main dispatcher.
             onSuccess = { onSuccess() },
             onError = { msg -> onError(msg) },
+            allowReservedId = true,
         )
     } catch (e: Exception) {
         Log.e("RemoteModel", "download/convert failed", e)
