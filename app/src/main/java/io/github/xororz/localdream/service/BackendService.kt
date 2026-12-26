@@ -2,6 +2,7 @@ package io.github.xororz.localdream.service
 
 import android.app.*
 import android.content.Intent
+import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -64,13 +65,20 @@ class BackendService : Service() {
     companion object {
         private const val TAG = "BackendService"
         private const val EXECUTABLE_NAME = "libstable_diffusion_core.so"
-        // et.181: Nightmare fork backend (same HTTP protocol, extra QNN/DiT
-        // pipelines). Only packaged for arm64-v8a; 32-bit/x86 fall back to the
+        // et.181/et.280: Nightmare fork backend (same HTTP protocol, extra QNN/DiT
+        // pipelines), compiled from AbrahamPaulJ/nightmare-mobile latest backend
+        // source. Only packaged for arm64-v8a; 32-bit/x86 fall back to the
         // built-in core below.
         private const val NIGHTMARE_EXECUTABLE_NAME = "libstable_diffusion_core_nm.so"
         const val PREF_NIGHTMARE_ENGINE = "generation_engine_nightmare"
         const val RUNTIME_DIR = "runtime_libs"
-        private const val RUNTIME_VERSION = "qnn_2_50_0_260828"
+        // et.280: Nightmare's backend is built against QAIRT 2.49 headers and
+        // runs with the all-in-one QAIRT 2.51 runtime; 2.51 skels match the ABI
+        // 111 DiT engine. Bumping the stamp wipes the old 2.50 runtime once.
+        private const val RUNTIME_VERSION = "qnn_2_51_0_260929_dit_abi111"
+        // Legacy DiT skels (v79/v81) for the old ABI 5 engine kept in
+        // nativeLibraryDir for our local Anima-DiT (animadit) pipeline.
+        private const val LEGACY_SKELS_DIR = "dit_legacy_skels"
         private const val RUNTIME_VERSION_FILE = ".runtime_version"
         private const val NOTIFICATION_ID = 2
         private const val CHANNEL_ID = "backend_service_channel"
@@ -131,10 +139,16 @@ class BackendService : Service() {
         // can run on this device's NPU.
         const val BACKEND_TYPE_UPSCALER = "upscaler"
 
-        // --type values served by the downloadable DiT engine.
+        // --type values served by the Nightmare DiT engine (ABI 111).
+        // "animadit" is intentionally absent: Nightmare's current DiT engine has
+        // no Anima kind, so our local Anima-DiT pipeline stays on the built-in
+        // ABI 5 core + engine and keeps working instead of failing launch.
         fun isDitBackend(backendType: String): Boolean = backendType == "zimage" ||
             backendType == "klein" || backendType == "qwen21" ||
             backendType == "animadit"
+
+        fun isNightmareDitBackend(backendType: String): Boolean = backendType == "zimage" ||
+            backendType == "klein" || backendType == "qwen21"
 
         // One reused dir, stamped with the SDK it holds. Per-file copying only
         // refreshes libs whose size changed, so an SDK bump would otherwise
@@ -457,6 +471,14 @@ class BackendService : Service() {
             // 随后正常完成运行目录准备，由 sd15cpu / GPU 出图。
             prepareQnnLibrariesBestEffort(runtimeDir)
             prepareDitLibrariesBestEffort(runtimeDir)
+            // et.280: old ABI 5 skels for the built-in animadit fallback live in
+            // their own directory so the new ABI 111 skels cannot be loaded by
+            // the old engine (the FastRPC reply formats differ).
+            if (Build.SUPPORTED_ABIS?.any { it == "arm64-v8a" } == true &&
+                DitEngine.isAnimaSupportedDevice()
+            ) {
+                copyAssetFilesBestEffort("ditlibs_legacy", File(filesDir, LEGACY_SKELS_DIR))
+            }
 
             // et.258: 不再复制/启用 safety_checker.mnn。filter 变体以前会无条件
             // 把该模型传给后端，导致用户没开内容限制也被 NSFW 检查；审核只能
@@ -533,27 +555,49 @@ class BackendService : Service() {
     }
 
     /**
-     * et.33: 尽力复制大模型(DiT/SDXL) 的 Hexagon skel。失败仅记日志，不影响 SD1.5。
+     * et.280: 复制 Nightmare ABI 111 DiT 引擎与配套的 v69~v85 Hexagon skel。
+     * 两者一起放在 runtimeDir，Nightmare 后端用 --lib_dir runtimeDir 同时找到
+     * libdit_engine.so 与 libQnnHtp.so，不再传旧版的 --qnn_lib_dir（新后端不认）。
      */
     private fun prepareDitLibrariesBestEffort(runtimeDir: File) {
+        if (!Build.SUPPORTED_ABIS.contains("arm64-v8a")) return
         if (!DitEngine.isSupportedDevice()) return
+        copyAssetFilesBestEffort("ditengine", runtimeDir)
+        copyAssetFilesBestEffort("ditlibs", runtimeDir)
+    }
+
+    private fun copyAssetFilesBestEffort(assetDirName: String, targetDir: File) {
         try {
-            val apkUpdateTime = packageManager.getPackageInfo(packageName, 0).lastUpdateTime
-            assets.list("ditlibs")?.forEach { fileName ->
-                val target = File(runtimeDir, fileName)
-                val assetSize = assets.open("ditlibs/$fileName").use { it.available().toLong() }
+            val names = assets.list(assetDirName).orEmpty()
+            if (names.isEmpty()) {
+                Log.w(TAG, "Asset dir missing/empty: $assetDirName")
+                return
+            }
+            if (!targetDir.exists() && !targetDir.mkdirs()) {
+                Log.e(TAG, "Cannot create runtime subdir ${targetDir.absolutePath}")
+                return
+            }
+            val apkUpdateTime = runCatching {
+                packageManager.getPackageInfo(packageName, 0).lastUpdateTime
+            }.getOrDefault(0L)
+            names.forEach { fileName ->
+                val target = File(targetDir, fileName)
+                val assetSize = assets.open("$assetDirName/$fileName").use { it.available().toLong() }
                 if (!target.exists() || target.length() != assetSize ||
                     target.lastModified() < apkUpdateTime
                 ) {
-                    assets.open("ditlibs/$fileName").use { input ->
+                    assets.open("$assetDirName/$fileName").use { input ->
                         target.outputStream().use { output -> input.copyTo(output) }
                     }
                 }
                 target.setReadable(true, true)
                 target.setExecutable(true, true)
             }
+            Log.i(TAG, "Prepared $assetDirName -> ${targetDir.absolutePath} (${names.size} files)")
         } catch (e: Exception) {
-            Log.e(TAG, "DiT libraries copy failed; large-model NPU may be unavailable", e)
+            // Disk full / interrupted copy: keep the rest of the runtime usable;
+            // callers surface a clear engine-missing error instead of crashing.
+            Log.e(TAG, "Asset copy failed for $assetDirName -> ${targetDir.absolutePath}", e)
         }
     }
 
@@ -686,18 +730,29 @@ class BackendService : Service() {
             // we surface the real exit code + engine log tail (et.48/et.51 classification)
             // instead of a pre-launch "model incomplete" gate.
 
-            val nightmareRequested = getSharedPreferences("app_prefs", MODE_PRIVATE)
-                .getBoolean(PREF_NIGHTMARE_ENGINE, false)
+            val enginePrefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
+            // et.280: Nightmare is now the default provider on arm64. Only an
+            // explicit user opt-out turns it off.
+            val nightmareRequested = if (enginePrefs.contains(PREF_NIGHTMARE_ENGINE)) {
+                enginePrefs.getBoolean(PREF_NIGHTMARE_ENGINE, true)
+            } else {
+                true
+            }
             val nightmareFile = File(nativeDir, NIGHTMARE_EXECUTABLE_NAME)
-            // Nightmare's backend does not implement the MNN SDXL type; keep
-            // sdxlmnn on the built-in core instead of failing with Invalid --type.
-            val useNightmare = nightmareRequested && nightmareFile.exists() &&
-                backendType != "sdxlmnn"
+            val arm64 = Build.SUPPORTED_ABIS?.any { it.equals("arm64-v8a", ignoreCase = true) } == true
+            // Nightmare's latest backend handles sd15cpu/sd15npu/sdxl/sdxlmnn/
+            // anima/zimage/klein/qwen21. Our local "animadit" (single-file
+            // Anima DiT) is not a Nightmare type and its ABI 111 engine has no
+            // Anima kind, so that one model family stays on the built-in core;
+            // every other image type uses Nightmare by default.
+            val useNightmare = nightmareRequested && arm64 && nightmareFile.exists() &&
+                backendType != "animadit"
             if (nightmareRequested && !nightmareFile.exists()) {
                 Log.w(TAG, "Nightmare engine requested but not packaged for this ABI; using built-in core")
             }
             val executableFile = if (useNightmare) nightmareFile else File(nativeDir, EXECUTABLE_NAME)
             if (useNightmare) Log.i(TAG, "Using Nightmare backend: ${executableFile.absolutePath}")
+            else if (backendType == "animadit") Log.i(TAG, "animadit uses built-in backend (Nightmare engine has no Anima kind)")
 
             // et.26: x86_64 native core is now packaged. On an x86_64 device the
             // system extracts lib/x86_64 and nativeLibraryDir already points at it,
@@ -761,20 +816,29 @@ class BackendService : Service() {
                     enginePort.toString(),
                 )
             }
-            // DiT types load libdit_engine.so and its FastRPC skel from the
-            // native library directory they ship in, not the QNN runtime dir.
-            val ditEngineDir = if (isDitBackend(backendType)) DitEngine.dir(this) else null
-            if (ditEngineDir != null) {
+            // et.280: Nightmare's latest backend has ONE --lib_dir which must hold
+            // both libdit_engine.so (ABI 111) and libQnnHtp.so; it no longer
+            // knows --qnn_lib_dir. The built-in ABI 5 fallback (animadit / user
+            // opt-out) still keeps the old engine in nativeLibraryDir and the
+            // QNN runtime in runtimeDir, and still takes --qnn_lib_dir.
+            val nightmareDit = useNightmare && isNightmareDitBackend(backendType)
+            val builtinDit = !useNightmare && isDitBackend(backendType)
+            val usingDit = nightmareDit || builtinDit
+            if (nightmareDit) {
                 if (!DitEngine.isInstalled(this)) {
-                    Log.e(TAG, "DiT engine missing at $ditEngineDir")
+                    Log.e(TAG, "Nightmare DiT engine missing at ${DitEngine.dir(this)}")
                     updateState(BackendState.Error(getString(R.string.dit_engine_missing)))
                     return false
                 }
-                command += listOf("--lib_dir", ditEngineDir.absolutePath)
-                // The DiT engine lives in nativeLibraryDir, while the shared
-                // /upscale endpoint needs the extracted QNN runtime. Keep the
-                // two paths explicit so generation and upscaling can coexist
-                // in the same backend process.
+                command += listOf("--lib_dir", runtimeDir.absolutePath)
+            } else if (builtinDit) {
+                val oldEngine = File(nativeDir, DitEngine.ENGINE_LIB)
+                if (!oldEngine.exists()) {
+                    Log.e(TAG, "Built-in DiT engine missing at $oldEngine")
+                    updateState(BackendState.Error(getString(R.string.dit_engine_missing)))
+                    return false
+                }
+                command += listOf("--lib_dir", nativeDir)
                 command += listOf("--qnn_lib_dir", runtimeDir.absolutePath)
             } else if (backendType != "sd15cpu" && backendType != "sdxlmnn" &&
                 backendType != BACKEND_TYPE_UPSCALER
@@ -954,20 +1018,25 @@ class BackendService : Service() {
                 }
             }
             Log.i(TAG, "engine threads: RAYON/OMP=$bigCores of ${Runtime.getRuntime().availableProcessors()} cores (big-core count by max-freq)")
-            if (ditEngineDir != null) {
+            if (usingDit) {
                 // ggml-hexagon asks FastRPC for its skel by bare name, so both
-                // the runtime directory holding the skels and the platform
+                // the directory holding the matching skels and the platform
                 // defaults have to be on the DSP search path; dropping the
                 // defaults would leave the skel unable to resolve the libraries
-                // it links against.
+                // it links against. ABI 111 engine takes the v69..v85 skels in
+                // runtimeDir; old ABI 5 takes its v79/v81 skels in legacyDir.
+                val skelDir = if (nightmareDit) runtimeDir else File(filesDir, LEGACY_SKELS_DIR)
                 val dspPath = listOf(
-                    runtimeDir.absolutePath,
+                    skelDir.absolutePath,
                     "/vendor/lib/rfsa/adsp",
                     "/vendor/dsp/cdsp",
                     "/dsp",
                 ).joinToString(";")
                 env["ADSP_LIBRARY_PATH"] = dspPath
                 env["DSP_LIBRARY_PATH"] = dspPath
+                // Let Nightmare's DiT engine use the same big-core thread count
+                // as the MNN/SD pipelines (new in its backend: NM_DIT_THREADS).
+                env["NM_DIT_THREADS"] = bigCores.toString()
                 // The engine detects the HTP version over FastRPC itself, so
                 // GGML_HEXAGON_ARCH stays unset: pinning it here would have to
                 // be revisited for every new part, and an override that

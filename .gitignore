@@ -20,6 +20,8 @@ app/src/main/assets/licenses/qnn-*
 
 app/src/main/cpp/build/
 app/src/main/assets/ditlibs
+app/src/main/assets/ditengine
+app/src/main/assets/ditlibs_legacy
 
 # ET release signing (do not commit)
 et-release.jks

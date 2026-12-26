@@ -56,8 +56,17 @@ object DitEngine {
         return partNumber >= FIRST_ANIMA_PART_NUMBER
     }
 
-    /** Directory holding the engine, i.e. the app's native library directory. */
-    fun dir(context: Context): File = File(context.applicationInfo.nativeLibraryDir)
+    /**
+     * Directory holding the Nightmare latest DiT engine (ABI 111).
+     *
+     * et.280: the engine now lives in the shared runtime directory beside the
+     * QNN 2.51 libraries and Hexagon skels, matching Nightmare's own layout.
+     * The old ABI 5 engine stays in nativeLibraryDir only as the fallback for
+     * our local Anima-DiT pipeline, which Nightmare's video-oriented engine no
+     * longer carries.
+     */
+    fun dir(context: Context): File =
+        File(context.filesDir, io.github.xororz.localdream.service.BackendService.RUNTIME_DIR)
 
     fun isInstalled(context: Context): Boolean = File(dir(context), ENGINE_LIB).exists()
 }

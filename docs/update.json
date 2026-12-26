@@ -1,13 +1,13 @@
 {
-  "versionCode": 353,
-  "versionName": "4.0.8-et.279",
-  "title": "Nightmare Road-ET et.279（353）：修复社区作品名与搜索、低内存/3G 兼容与软件内公告",
-  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v353-et.279/NightmareRoad-ET.apk",
-  "size": 166116792,
-  "sha256": "b8aa9601bb9026685b895dba9cf5ad8f62af4f010918dc4a44d39e8c68467557",
-  "releaseNotes": "最新版本 et.279（353）\n\n1) 共享图片社区：作品网格卡片、预览弹窗和收藏列表都会显示作品名；App 搜索框支持作品名 / 作者，空结果会提示；网页版图片社区同步新增作品名 / 作者搜索。\n2) 修复 16GB 存储 / 3GB 运存机型不可用：3GB 左右（≤3.5GB）机型（含 64 位）自动启用 256 长边 / 6 步 / euler_a 单张低内存保护档，收紧图片内存缓存、磁盘缓存与 HTTP 缓存，减少首屏并发预取。\n3) 改善 3G 弱网：社区索引、图片镜像、公告拉取、应用更新检查放宽连接/读取超时，减少镜像并发对冲；网页版图片社区加载超时从 3.5 秒放宽到 9 秒。\n4) 修复软件内公告弹窗收不到上一则公告：公告改为 GitHub API / raw / gh-proxy / jsDelivr 多路并发拉取，公告中心索引避开旧缓存。\n5) 已发布新版暂停更新公告：后续更新与反馈请先升级至最新版并加入 QQ 群 853129623；作者另有 AbyssSeek 模型在内测和训练中，想内测可联系群主。\n6) 覆盖安装不影响模型、账号与收藏。",
-  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v353-et.279/NightmareRoad-ET.apk",
+  "versionCode": 354,
+  "versionName": "4.0.8-et.280",
+  "title": "Nightmare Road-ET et.280（354）：接入 Nightmare 最新图片生成后端，修复出图后端缺失与参数不兼容",
+  "apkUrl": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v354-et.280/NightmareRoad-ET.apk",
+  "size": 206559395,
+  "sha256": "c8d0048c2bcbae03aeff4106ff2c51161e3e96857b09496acd089755e38e8c77",
+  "releaseNotes": "最新版本 et.280（354）\n\n1) 完整接入 Nightmare 最新图片生成后端：已克隆并核验作者 AbrahamPaulJ 的 nightmare-mobile（main @ f7edce4）、npuforge、local-dream 完整源码；用 nightmare-mobile 最新后端源码重新编译后端替换旧 Nightmare 后端（官方仓库后端源码完整，48 个源文件、约 2.09 万行）。\n2) 64 位（arm64）设备默认使用 Nightmare 后端出图，支持 sd15cpu / sd15npu / sdxl / sdxlmnn / anima / zimage / klein / qwen21；模型页开关可手动切回内置引擎；Anima DiT（单文件 animadit）因 Nightmare 当前引擎没有对应模型类型，保留内置引擎回退。\n3) 同步升级运行时：QNN 2.51（含 V68/V69/V73/V75/V79/V81/V85）、官方 DiT 引擎 ABI 111 及 v69~v85 Hexagon skels；新后端只接受统一 --lib_dir，已修复旧版 --qnn_lib_dir 参数不兼容、sdxlmnn 被误排除等问题。\n4) 保留 et.279 全部修复：共享图片社区作品名显示与搜索、16GB 存储 / 3GB 运存与 3G 弱网兼容、软件内公告多镜像拉取与暂时停更公告。\n5) 32 位 / x86_64 与关闭 Nightmare 开关时继续使用内置后端；覆盖安装不影响模型、账号、收藏和作品数据。",
+  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/v354-et.280/NightmareRoad-ET.apk",
   "force": false,
   "mustUpdate": false,
-  "notes": "最新版本 et.279（353）\n\n1) 共享图片社区：作品网格卡片、预览弹窗和收藏列表都会显示作品名；App 搜索框支持作品名 / 作者，空结果会提示；网页版图片社区同步新增作品名 / 作者搜索。\n2) 修复 16GB 存储 / 3GB 运存机型不可用：3GB 左右（≤3.5GB）机型（含 64 位）自动启用 256 长边 / 6 步 / euler_a 单张低内存保护档，收紧图片内存缓存、磁盘缓存与 HTTP 缓存，减少首屏并发预取。\n3) 改善 3G 弱网：社区索引、图片镜像、公告拉取、应用更新检查放宽连接/读取超时，减少镜像并发对冲；网页版图片社区加载超时从 3.5 秒放宽到 9 秒。\n4) 修复软件内公告弹窗收不到上一则公告：公告改为 GitHub API / raw / gh-proxy / jsDelivr 多路并发拉取，公告中心索引避开旧缓存。\n5) 已发布新版暂停更新公告：后续更新与反馈请先升级至最新版并加入 QQ 群 853129623；作者另有 AbyssSeek 模型在内测和训练中，想内测可联系群主。\n6) 覆盖安装不影响模型、账号与收藏。"
+  "notes": "最新版本 et.280（354）\n\n1) 完整接入 Nightmare 最新图片生成后端：已克隆并核验作者 AbrahamPaulJ 的 nightmare-mobile（main @ f7edce4）、npuforge、local-dream 完整源码；用 nightmare-mobile 最新后端源码重新编译后端替换旧 Nightmare 后端（官方仓库后端源码完整，48 个源文件、约 2.09 万行）。\n2) 64 位（arm64）设备默认使用 Nightmare 后端出图，支持 sd15cpu / sd15npu / sdxl / sdxlmnn / anima / zimage / klein / qwen21；模型页开关可手动切回内置引擎；Anima DiT（单文件 animadit）因 Nightmare 当前引擎没有对应模型类型，保留内置引擎回退。\n3) 同步升级运行时：QNN 2.51（含 V68/V69/V73/V75/V79/V81/V85）、官方 DiT 引擎 ABI 111 及 v69~v85 Hexagon skels；新后端只接受统一 --lib_dir，已修复旧版 --qnn_lib_dir 参数不兼容、sdxlmnn 被误排除等问题。\n4) 保留 et.279 全部修复：共享图片社区作品名显示与搜索、16GB 存储 / 3GB 运存与 3G 弱网兼容、软件内公告多镜像拉取与暂时停更公告。\n5) 32 位 / x86_64 与关闭 Nightmare 开关时继续使用内置后端；覆盖安装不影响模型、账号、收藏和作品数据。"
 }

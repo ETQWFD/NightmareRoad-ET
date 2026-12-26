@@ -313,10 +313,16 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
     val privacyPrefs = remember { context.getSharedPreferences("community_privacy", Context.MODE_PRIVATE) }
     var hideGallery by remember { mutableStateOf(privacyPrefs.getBoolean("hide_gallery", false)) }
     var hideChat by remember { mutableStateOf(privacyPrefs.getBoolean("hide_chat", false)) }
-    // et.181: second generation backend (Nightmare fork). Packaged only for arm64.
+    // et.280: Nightmare backend is the default image-generation provider on arm64.
     val enginePrefs = remember { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
     var useNightmareEngine by remember {
-        mutableStateOf(enginePrefs.getBoolean(BackendService.PREF_NIGHTMARE_ENGINE, false))
+        mutableStateOf(
+            if (enginePrefs.contains(BackendService.PREF_NIGHTMARE_ENGINE)) {
+                enginePrefs.getBoolean(BackendService.PREF_NIGHTMARE_ENGINE, true)
+            } else {
+                true
+            }
+        )
     }
     val nightmareAvailable = remember {
         Build.SUPPORTED_ABIS.contains("arm64-v8a")
@@ -2470,7 +2476,7 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                             }
                             Text(
                                 if (nightmareAvailable) {
-                                    "Nightmare（64 位）：使用 Nightmare 后端与 QNN/DiT 管线；关闭则使用内置引擎。切换后下次生成生效。"
+                                    "Nightmare（64 位，默认开启）：SD1.5/SDXL/Anima/FLUX.2/Z-Image/Qwen 等图片生成默认使用 Nightmare 最新后端与 QNN/DiT 管线；仅 Anima DiT（单文件）保留内置引擎。关闭则全部改用内置引擎，切换后下次生成生效。"
                                 } else {
                                     "当前为 32 位设备，Nightmare 引擎仅提供 arm64 版本，继续使用内置引擎。"
                                 },
@@ -2482,7 +2488,7 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                             ) {
                                 Text(
-                                    if (useNightmareEngine) "Nightmare 引擎（已开启）" else "内置引擎",
+                                    if (useNightmareEngine) "Nightmare 引擎（默认/已开启）" else "内置引擎",
                                     modifier = Modifier.weight(1f),
                                 )
                                 Switch(
