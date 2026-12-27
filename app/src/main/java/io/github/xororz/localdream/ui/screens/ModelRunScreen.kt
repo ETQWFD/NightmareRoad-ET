@@ -1593,8 +1593,20 @@ fun ModelRunScreen(
             }
 
             val allResolutions =
-                (listOf(baseResolution) + patchResolutions).distinctBy { "${it.width}x${it.height}" }
+                (listOf(baseResolution) + patchResolutions)
+                    .distinctBy { "${it.width}x${it.height}" }
+                    // et.286: QNN NPU (sd15npu) 的 VAE 解码图固定为 512×512，
+                    // 384/256 的 patch 只改了 UNet，VAE 解码会尺寸不匹配/出坏图。
+                    // NPU 模型只提供 ≥512 的分辨率（>512 走分块 VAE）。
+                    .filter { it.width >= 512 && it.height >= 512 }
             availableResolutions = allResolutions
+            // 已保存过 384/256 的旧配置：NPU 自动抬回 512×512，避免继续用
+            // 坏尺寸生成。
+            if (currentWidth < 512 || currentHeight < 512) {
+                currentWidth = 512
+                currentHeight = 512
+                aspectRatio = "1:1"
+            }
         }
     }
 
@@ -3058,25 +3070,51 @@ fun ModelRunScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         val started = generationStartTime
-                        val remainingMs = if (started != null && batchTotalProgress > 0.01f) {
-                            val elapsed = (etaTick.takeIf { it > 0 } ?: System.currentTimeMillis()) - started
-                            ((elapsed.toFloat() / batchTotalProgress) * (1f - batchTotalProgress))
-                                .toLong().coerceAtLeast(0L)
-                        } else {
-                            null
-                        }
-                        if (remainingMs != null) {
-                            val etaText = when {
-                                batchTotalProgress >= 0.94f ->
-                                    "正在解码输出图像，最后阶段可能比进度条慢，请保持前台"
-                                remainingMs < 5_000L -> "预计还需几秒（估算）"
-                                remainingMs < 60_000L -> "预计剩余约 ${((remainingMs + 999L) / 1000L)} 秒（估算）"
-                                else -> {
-                                    val minutes = remainingMs / 60_000L
-                                    val seconds = (remainingMs % 60_000L) / 1000L
-                                    "预计剩余约 ${minutes} 分${if (seconds > 0) " ${seconds} 秒" else ""}（估算）"
+                        val elapsedMs = if (started != null) {
+                            (etaTick.takeIf { it > 0 } ?: System.currentTimeMillis()) - started
+                        } else 0L
+                        val elapsedSec = (elapsedMs / 1000L).coerceAtLeast(0L)
+                        // et.286: 进度文案必须真实。
+                        // - 后端按步上报时，最后 2 个保留步就是 VAE 解码/内容审核：
+                        //   8 步快速档的真实进度停在 90%，不会再被时间曲线伪造成 95%；
+                        // - 没有步数（纯时间估算，进度条带 estimated 标记）时，不再
+                        //   谎称“正在解码输出图像”，只显示已用时间和仍在生成。
+                        val etaText: String? = when {
+                            started == null -> null
+                            progressEstimated -> {
+                                if (elapsedSec >= 20) {
+                                    "正在生成（进度为时间估算，已运行 ${elapsedSec} 秒，请保持前台）"
+                                } else {
+                                    "正在生成（进度为时间估算）"
                                 }
                             }
+                            batchTotalProgress >= 0.985f -> "即将完成"
+                            // 采样结束后的收尾阶段：后端真正进入了 VAE 解码/审核。
+                            batchTotalProgress >= 0.88f && batchTotalProgress < 0.985f -> {
+                                val remainingMs = if (batchTotalProgress > 0.01f) {
+                                    ((elapsedMs.toFloat() / batchTotalProgress) * (1f - batchTotalProgress))
+                                        .toLong().coerceAtLeast(0L)
+                                } else 0L
+                                if (remainingMs < 5_000L) "正在收尾：最后采样步 / 解码 / 内容审核（约几秒）"
+                                else "正在收尾：最后采样步 / 解码 / 内容审核"
+                            }
+                            else -> {
+                                val remainingMs = if (batchTotalProgress > 0.01f) {
+                                    ((elapsedMs.toFloat() / batchTotalProgress) * (1f - batchTotalProgress))
+                                        .toLong().coerceAtLeast(0L)
+                                } else 0L
+                                when {
+                                    remainingMs < 5_000L -> "预计还需几秒（估算）"
+                                    remainingMs < 60_000L -> "预计剩余约 ${((remainingMs + 999L) / 1000L)} 秒（估算）"
+                                    else -> {
+                                        val minutes = remainingMs / 60_000L
+                                        val seconds = (remainingMs % 60_000L) / 1000L
+                                        "预计剩余约 ${minutes} 分${if (seconds > 0) " ${seconds} 秒" else ""}（估算）"
+                                    }
+                                }
+                            }
+                        }
+                        if (etaText != null) {
                             Text(
                                 etaText,
                                 style = MaterialTheme.typography.bodySmall,

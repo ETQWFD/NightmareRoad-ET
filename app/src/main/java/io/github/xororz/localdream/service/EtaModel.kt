@@ -56,20 +56,20 @@ object EtaModel {
     }
 
     /**
-     * 没有任何步数信息时的时间进度：p = 0.95 * (1 - e^(-1.6 t / est))。
-     * 到预计耗时时约 86%，两倍预计耗时时约 94%，永不触顶 100%。
+     * et.286：上限从 0.95 降到 0.90。0.95 正好被 UI 当成“正在解码”，
+     * 但无步数管线里这其实只是时间估算，长时间卡在 95% 会被误认为解码卡死。
      */
     fun timeFraction(elapsedMs: Long, estimateMs: Long): Float {
         if (estimateMs <= 0L) return 0f
         val r = min(6f, elapsedMs.toFloat() / estimateMs.toFloat())
-        return min(0.95f, 0.95f * (1f - exp(-1.6f * r)))
+        return min(0.90f, 0.90f * (1f - exp(-1.6f * r)))
     }
 
     /** 已经过了预计时间还没完，就不再虚报进度上限，改为缓慢爬升。 */
     fun overdueFraction(elapsedMs: Long, estimateMs: Long): Float {
         if (elapsedMs <= estimateMs) return 0f
         val over = (elapsedMs - estimateMs).toFloat() / max(1f, estimateMs.toFloat())
-        return (0.86f + 0.10f * (1f - exp(-1.5f * over))).coerceAtMost(0.97f)
+        return (0.84f + 0.08f * (1f - exp(-1.5f * over))).coerceAtMost(0.92f)
     }
 }
 
@@ -78,22 +78,30 @@ class ProgressTracker(private val estimateMs: Long) {
     private val startMs = SystemClock.elapsedRealtime()
     private var bestStep = 0f
     private var emitted = 0f
+    private var hasStepProgress = false
 
     fun noteStep(fraction: Float) {
-        if (fraction > bestStep && fraction <= 1f) bestStep = fraction
+        if (fraction > 0f && fraction <= 1f) {
+            hasStepProgress = true
+            if (fraction > bestStep) bestStep = fraction
+        }
     }
 
     val elapsedMs: Long get() = SystemClock.elapsedRealtime() - startMs
 
     /** 当前应当展示的进度（0..0.97）。返回与上次相同表示不必再刷新界面。 */
     fun tick(): Float {
+        // et.286：一旦后端按步上报了真实进度，就只信真实步数，不再用时间
+        // 曲线把 80%/90% 硬顶到 95% —— 否则最后一步或 VAE 解码看起来像
+        // “卡在 95% 一分钟”，进度也不是真实速度。
+        if (hasStepProgress) return -1f
         val t = elapsedMs
         val timeP = if (t > estimateMs) {
             max(EtaModel.timeFraction(t, estimateMs), EtaModel.overdueFraction(t, estimateMs))
         } else {
             EtaModel.timeFraction(t, estimateMs)
         }
-        val p = max(bestStep, timeP).coerceAtMost(0.97f)
+        val p = max(bestStep, timeP).coerceAtMost(0.94f)
         return if (p + 0.004f > emitted) {
             emitted = p
             p

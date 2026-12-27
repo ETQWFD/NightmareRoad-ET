@@ -2,6 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- et.286: Android 17 (targetSdk 37) 必须声明 NPU feature，系统才允许
+         应用直接调用 Hexagon NPU；荣耀骁龙 8 Elite Gen 6 (SM8975 / HTP v85)
+         不声明会被调度器拒绝（remote work start failed / load skel 1002）。
+         设为非必需：没有 NPU 的设备仍可安装并使用 CPU/GPU 模型。 -->
+    <uses-feature android:name="android.hardware.npu" android:required="false" />
+    <!-- Android 17 本机局域网（本地 API 服务 / 局域网对话）运行时权限声明。 -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />

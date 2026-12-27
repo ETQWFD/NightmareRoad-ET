@@ -442,14 +442,21 @@ class BackgroundGenerationService : Service() {
         var completed = false
         // et.248：真实进度/剩余时间。有步数用步数，没步数（MNN SDXL/Anima/DiT
         // 管线压根不报步数，ultrafix 也不报）用按历史耗时学习出来的时间曲线。
-        val etaKey = EtaModel.key(effectiveWidth, effectiveHeight, steps, ultrafix,
-            if (useOpenCL) "gpu" else "cpu")
+        // et.286: NPU 和 CPU/OpenCL 的真实耗时完全不同，ETA 档案必须分开，
+        // 否则 NPU 会拿 CPU 的几十秒估算时间曲线来显示，进度和剩余时间全失真。
+        val etaBackend = when {
+            engineBackendType.contains("npu", ignoreCase = true) ||
+                engineBackendType.contains("qnn", ignoreCase = true) -> "npu"
+            useOpenCL -> "gpu"
+            else -> "cpu"
+        }
+        val etaKey = EtaModel.key(effectiveWidth, effectiveHeight, steps, ultrafix, etaBackend)
         // 必须在外层持有句柄并在 finally 取消：withContext 会等待所有子协程，
         // 一个不取消的无限 ticker 会让整次生成永远不返回（界面卡在进度条）。
         var etaTicker: Job? = null
         val tracker = ProgressTracker(
             EtaModel.estimate(applicationContext, etaKey, effectiveWidth, effectiveHeight, steps,
-                if (useOpenCL) "gpu" else "cpu"),
+                etaBackend),
         )
         try {
             updateState(GenerationState.Progress(0f))
@@ -463,11 +470,19 @@ class BackgroundGenerationService : Service() {
             // 预计剩余时间不出现"的直接原因。这里对普通生成常开；
             // ultrafix 仍是双管线，步数会互相覆盖，继续交给时间曲线。
             val userWantsProcess = preferences.getBoolean("show_diffusion_process", false)
-            val showProcess = if (ultrafix) false else true
+            // et.286: Nightmare 后端把 show_diffusion_process 同时当成“每步
+            // 渲染预览图”的开关，QNN NPU 的预览图需要额外跑一次完整 QNN VAE
+            // 解码（stride=8 时首步必跑一次，步数多时还会跑多次）。用户没有
+            // 主动开“显示生成过程”时，这些预览图根本不显示却白白拖慢出图。
+            // 步数进度回调与这个开关无关（引擎每步都发），所以这里只按用户
+            // 的真实预览偏好传，默认 false = 不再多跑预览 VAE。
+            val showProcess = if (ultrafix) false else userWantsProcess
             val userStride = preferences.getInt("show_diffusion_stride", 1)
-            // 步数上报本身每步都有（不带图）；带图预览才受 stride 控制。
-            // 用户没主动开预览时把步长抬到 8，低端机不会被 1024² 大图拖慢。
-            val showStride = if (userWantsProcess) userStride.coerceAtLeast(1) else userStride.coerceAtLeast(8)
+            // 用户主动开预览时尊重其步长；NPU 的预览图每次都是完整 VAE 解码，
+            // 至少 4 步渲染一次，避免高步数把出图拖成数倍耗时。
+            val showStride = if (userWantsProcess) {
+                if (etaBackend == "npu") userStride.coerceAtLeast(4) else userStride.coerceAtLeast(1)
+            } else 8
 
             // et.25: GPU -> CPU auto-recovery. If this device's GPU fp16 has
             // already produced a bad image once, we default to CPU. Each
@@ -500,7 +515,10 @@ class BackgroundGenerationService : Service() {
                 val mi = android.app.ActivityManager.MemoryInfo()
                 am.getMemoryInfo(mi)
                 val availMb = mi.availMem / (1024 * 1024)
-                if (availMb < 512L) {
+                // et.286: QNN NPU 的 VAE 解码图固定 512 输入/512 输出，把
+                // 512 缩成 256/384 只会让 QNN 图与请求尺寸不匹配（解码失败
+                // 或出坏图），所以 NPU 不参与“可用内存少就缩画布”的降级。
+                if (availMb < 512L && !engineBackendType.contains("npu", ignoreCase = true)) {
                     val scale = 256.0 / maxOf(attemptWidth, attemptHeight)
                     if (scale < 1.0) {
                         attemptWidth = (Math.round(attemptWidth * scale).toInt() / 8) * 8
@@ -585,6 +603,9 @@ class BackgroundGenerationService : Service() {
             // fires at most once so GPU->CPU and OOM->384 cannot loop.
             var safeOomRetryDone = false
             var badAllocRetryDone = false
+            // et.286: NPU 的 std::bad_alloc 只在同一 512 画布上重启重试一次，
+            // 不再把 512 降到 384/256（QNN VAE 固定 512，降低后必出坏图/解码错误）。
+            var npuSameSizeRetryDone = false
             // et.44-patch: a transport hiccup on an otherwise-live engine gets exactly
             // one in-place reconnect (fresh connection, same params) — no process restart.
             var connRetryDone = false
@@ -1125,7 +1146,43 @@ class BackgroundGenerationService : Service() {
                 // allocation. Auto-downgrade resolution 512->384->256 once and resend.
                 val msgLc = (e.message ?: "").lowercase()
                 val isBadAlloc = msgLc.contains("bad_alloc") || msgLc.contains("image generation error")
-                if (isBadAlloc && !badAllocRetryDone) {
+                val isNpuBackend = engineBackendType.contains("npu", ignoreCase = true) ||
+                    engineModelId?.contains("qnn", ignoreCase = true) == true
+                if (isBadAlloc && isNpuBackend && !npuSameSizeRetryDone) {
+                    // et.286: NPU 不做 512→384→256 降级。QNN 的 VAE 解码图
+                    // 是固定 512×512 的，降到 384/256 会让 UNet 与 VAE 图尺寸
+                    // 对不上（出图扭曲或 “QNN VAE dec exec failed”），之前用户
+                    // 看到的“像一坨屎 / 解码异常”就包含这条坏重试路径。
+                    npuSameSizeRetryDone = true
+                    io.github.xororz.localdream.cloud.LogHub.log(
+                        io.github.xororz.localdream.cloud.LogHub.Category.GENERATE,
+                        "NPU bad_alloc; restart engine and retry SAME ${attemptWidth}x${attemptHeight} (no resolution downgrade on QNN)",
+                    )
+                    runCatching { Thread.sleep(1500) }
+                    if (engineModelId != null) {
+                        runCatching {
+                            val ri = android.content.Intent(
+                                this@BackgroundGenerationService,
+                                io.github.xororz.localdream.service.BackendService::class.java,
+                            ).apply {
+                                setAction(io.github.xororz.localdream.service.BackendService.ACTION_RESTART)
+                                putExtra("modelId", engineModelId)
+                                putExtra("backendType", engineBackendType)
+                                putExtra("width", attemptWidth)
+                                putExtra("height", attemptHeight)
+                            }
+                            startService(ri)
+                            var waited = 0L
+                            while (waited < 180_000L) {
+                                try { java.net.Socket("127.0.0.1", io.github.xororz.localdream.utils.EnginePort.activePort).use { break } }
+                                catch (_: Exception) { Thread.sleep(400); waited += 400 }
+                            }
+                        }
+                    }
+                    updateState(GenerationState.Progress(0f))
+                    continue@attemptLoop
+                }
+                if (isBadAlloc && !isNpuBackend && !badAllocRetryDone) {
                     badAllocRetryDone = true
                     // et.107: on a top-tier 8gen3/Adreno830 the NPU package SHOULD run —
                     // do NOT immediately fall back to CPU. Tier resolution down in the SAME

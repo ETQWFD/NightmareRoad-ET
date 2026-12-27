@@ -199,7 +199,9 @@ object DeviceCapabilities {
             Build.BOARD, Build.HARDWARE,
         ).joinToString(" ").lowercase()
         val digits = Regex("mt(\\d{4})").find(plat)?.groupValues?.get(1)?.toIntOrNull()
-        val highEnd = digits != null && digits >= 6890
+        // et.286: 天玑 9000 是 mt6983，旧阈值 >=6890 把 6983 当成低端，
+        // 导致部分天玑 9000 机被强制留在 CPU（GPU/OpenCL 与 512 画布都被降级）。
+        val highEnd = digits != null && (digits >= 6890 || digits == 6983)
         if (!highEnd) return false
         val totalGb = totalRamBytes(context) / (1024.0 * 1024.0 * 1024.0)
         return totalGb >= 7.0
