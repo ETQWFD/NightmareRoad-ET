@@ -672,22 +672,12 @@ class BackendService : Service() {
         // NeuroPilot/MDLA 私有栈（NDA 授权 + DLA 预编译模型），第三方 APK 无
         // 法直接调用；既然走 CPU，就必须把画布压到能稳定出图的尺寸，否则
         // 低端机一生成就被 LMK 杀掉（表现为闪退/无法生成）。
-        val mtkLike = io.github.xororz.localdream.utils.DeviceCapabilities.socInfo.let {
-            it.vendor != io.github.xororz.localdream.utils.DeviceCapabilities.SocVendor.QUALCOMM
-        }
-        if (mtkLike && (backendType == "sd15cpu" || backendType == "sdxlmnn")) {
-            val highEndMtk = io.github.xororz.localdream.utils.DeviceCapabilities
-                .isHighEndMediaTek(this)
-            val gpuCapableMtk = io.github.xororz.localdream.utils.DeviceCapabilities
-                .mediatekGpuCapable()
-            val totalGb = io.github.xororz.localdream.utils.DeviceCapabilities
-                .totalRamBytes(this) / (1024.0 * 1024.0 * 1024.0)
-            // 高端天玑/中端 Mali GPU 可放到 512；低端仍压到 256–384 保命。
-            val cap = when {
-                highEndMtk || gpuCapableMtk -> 512
-                totalGb <= 4.0 -> 256
-                else -> 384
-            }
+        val cpuCanvasCap = io.github.xororz.localdream.utils.DeviceCapabilities
+            .nonQualcommCpuCanvasCap(this)
+        if ((backendType == "sd15cpu" || backendType == "sdxlmnn") && cpuCanvasCap > 0) {
+            // et.283：与 DeviceCapabilities.sd15LongEdgeForRam / 生成请求共用
+            // 同一个真实上限，避免日志打印 256 而请求仍跑 384。
+            val cap = cpuCanvasCap
             val longEdge = maxOf(width, height)
             if (longEdge > cap) {
                 val scale = cap.toDouble() / longEdge.toDouble()
@@ -1051,7 +1041,12 @@ class BackendService : Service() {
             env["OMP_NUM_THREADS"] = bigCores.toString()
             // et.244：MNN 会话线程数之前在后端源码里硬编码 4，8 核天玑/骁龙
             // 只用 4 个小核组，出图明显偏慢。自编译的引擎现在读这个变量。
-            env["SD_NUM_THREADS"] = bigCores.toString()
+            // et.283：C++ 端 32 位上限已从 3 放宽到 6；内存极小的 32 位机（≤3.5GB）
+            // 仍在 App 侧压到 4 线程，兼顾速度与峰值内存。
+            val mnnThreads = if (!is64Bit &&
+                io.github.xororz.localdream.utils.DeviceCapabilities.extremeLowRam(this)
+            ) minOf(bigCores, 4) else bigCores
+            env["SD_NUM_THREADS"] = mnnThreads.toString()
 
             // et.146: 天玑 9400/9400+（Mali Immortalis 新驱动）上 sd15cpu 引擎
             // 初始化 OpenCL fused projection 时直接退出(exit=0)。检测 MediaTek 平台，

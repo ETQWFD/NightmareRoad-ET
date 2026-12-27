@@ -398,18 +398,16 @@ fun ModelRunScreen(
             android.widget.Toast.makeText(
                 context,
                 if (is64) {
-                    "本机运行内存较小（≤3.5GB）：已自动启用低内存保护档 256 长边/6步/euler_a、单张出图，" +
-                        "以减少生成时被系统终止；可直接在 CPU Models 里使用。"
+                    "本机运行内存较小（≤3.5GB）：已自动启用低内存快速档 256 长边/6 步/euler_a、单张出图，优先保证能完成。"
                 } else {
-                    "该机型算力很低（无半精度加速）：已自动 256/6步/euler_a，单张仍可能需十几分钟；" +
-                        "建议在更高配 64 位手机或电脑服务端出图。"
+                    "本机为 32 位低配机型：已自动启用 256 长边/6 步/euler_a、单张出图，优先保证能完成。"
                 },
                 android.widget.Toast.LENGTH_LONG,
             ).show()
         } else if (lowEndDevice && speedTier == "fast") {
             android.widget.Toast.makeText(
                 context,
-                "已为低配设备默认极速档（384/8步），可在出图页切换均衡/质量",
+                "已为低配设备默认快速档（${io.github.xororz.localdream.ui.screens.sd15LongEdge} 长边/8 步），可在出图页切换均衡/质量",
                 android.widget.Toast.LENGTH_LONG,
             ).show()
         }
@@ -2388,7 +2386,7 @@ fun ModelRunScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 listOf(
-                                    "fast" to "极速",
+                                    "fast" to "快速",
                                     "balanced" to "均衡",
                                     "quality" to "质量",
                                 ).forEach { (t, label) ->
@@ -3085,16 +3083,18 @@ fun ModelRunScreen(
                         }
                         if (remainingMs != null) {
                             val etaText = when {
-                                remainingMs < 5_000L -> "预计即将完成"
-                                remainingMs < 60_000L -> "预计剩余约 ${((remainingMs + 999L) / 1000L)} 秒"
+                                batchTotalProgress >= 0.94f ->
+                                    "正在解码输出图像，最后阶段可能比进度条慢，请保持前台"
+                                remainingMs < 5_000L -> "预计还需几秒（估算）"
+                                remainingMs < 60_000L -> "预计剩余约 ${((remainingMs + 999L) / 1000L)} 秒（估算）"
                                 else -> {
                                     val minutes = remainingMs / 60_000L
                                     val seconds = (remainingMs % 60_000L) / 1000L
-                                    "预计剩余约 ${minutes} 分${if (seconds > 0) " ${seconds} 秒" else ""}"
+                                    "预计剩余约 ${minutes} 分${if (seconds > 0) " ${seconds} 秒" else ""}（估算）"
                                 }
                             }
                             Text(
-                                if (progressEstimated) "$etaText（按机型历史耗时估算）" else etaText,
+                                etaText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

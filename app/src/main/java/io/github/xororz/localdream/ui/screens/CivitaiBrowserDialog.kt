@@ -127,6 +127,7 @@ fun CivitaiBrowserDialog(
     var favoriteTick by remember { mutableIntStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
+    var resolvingDownload by remember { mutableStateOf(false) }
     val favorites = remember(favoriteTick, items) { CivitaiFavorites.list(context) }
     val favoriteIds = favorites.map { it.id }.toSet()
 
@@ -427,25 +428,43 @@ fun CivitaiBrowserDialog(
         CivitaiDownloadsDialog(
             onDismiss = { showDownloads = false },
             onChanged = {},
+            onOpenSettings = {
+                showDownloads = false
+                showSettings = true
+            },
         )
     }
 
     versionPicker?.let { model ->
         VersionPickerDialog(
             model = model,
-            onDismiss = { versionPicker = null },
+            onDismiss = { if (!resolvingDownload) versionPicker = null },
             onPick = { version ->
-                val record = enqueueCivitaiDownload(context, model, version)
-                versionPicker = null
-                if (record != null) {
-                    Toast.makeText(
-                        context,
-                        "已交给系统下载：Download/${record.subdir}/",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                    onDownloadEnqueued()
-                } else {
-                    Toast.makeText(context, "下载失败：无法创建下载任务", Toast.LENGTH_LONG).show()
+                if (!resolvingDownload) {
+                    resolvingDownload = true
+                    Toast.makeText(context, "正在探测可用下载源…", Toast.LENGTH_SHORT).show()
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            enqueueCivitaiDownload(context, model, version)
+                        }
+                        resolvingDownload = false
+                        versionPicker = null
+                        val record = result.record
+                        if (record != null) {
+                            Toast.makeText(
+                                context,
+                                "已交给系统下载（${result.source}）：Download/${record.subdir}/",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                            onDownloadEnqueued()
+                        } else {
+                            Toast.makeText(
+                                context,
+                                "下载未开始：${result.error ?: "无法创建下载任务"}",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
                 }
             },
         )
@@ -613,51 +632,162 @@ private fun civitaiSubdir(context: Context, model: CivitaiClient.CivitaiModel): 
  * the dialog closing and show a normal system notification. Files land in
  * Download/<chosen dir>, matching the path shown in the UI and in TurnipDream.
  */
-private fun enqueueCivitaiDownload(
+private data class CivitaiEnqueueResult(
+    val record: CivitaiDownload?,
+    val source: String = "",
+    val error: String? = null,
+)
+
+private fun enqueueResolvedCivitaiDownload(
     context: Context,
-    model: CivitaiClient.CivitaiModel,
-    version: CivitaiClient.CivitaiVersion,
-): CivitaiDownload? = runCatching {
+    title: String,
+    fileName: String,
+    subdir: String,
+    url: String,
+    source: String,
+    mime: String,
+    totalBytes: Long,
+    versionId: Long,
+    modelType: String,
+    baseModel: String,
+    retryCount: Int,
+): CivitaiEnqueueResult = runCatching {
     val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-    val rawName = version.files.firstOrNull()?.name
-        ?.takeIf { it.isNotBlank() }
-        ?: ("${model.name}-${version.id}.safetensors")
-    val name = rawName.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-    val subdir = civitaiSubdir(context, model)
-    val url = CivitaiClient.downloadUrl(context, version.id)
+    // DownloadManager refuses ERROR_FILE_ALREADY_EXISTS when a previous
+    // failed attempt left a partial file. Clear it before retrying so
+    // 429 retries do not fail with a misleading local error.
+    runCatching {
+        val dest = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "$subdir/$fileName",
+        )
+        if (dest.exists()) dest.delete()
+    }
     val request = DownloadManager.Request(Uri.parse(url))
-        .setTitle(model.name)
-        .setDescription("${model.displayType} · ${version.baseModel} · ${version.sizeText()}")
+        .setTitle(title)
+        .setDescription("$modelType · $baseModel · ${formatDownloadBytes(totalBytes)}")
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         .setDestinationInExternalPublicDir(
             Environment.DIRECTORY_DOWNLOADS,
-            "$subdir/$name",
+            "$subdir/$fileName",
         )
         .setAllowedOverMetered(true)
         .setAllowedOverRoaming(false)
     // Security: DownloadManager follows the same rule as search. Only the
     // official civitai.com host may receive the personal API key; Xget /
-    // civitai.work / user proxies must never see it.
-    if (url.startsWith("https://civitai.com/") || url.startsWith("https://www.civitai.com/")) {
+    // civitai.work / user proxies must never see it. Probed URLs are usually
+    // already signed CDN links, which need no Authorization header at all.
+    if (CivitaiClient.isOfficialUrl(url)) {
         CivitaiClient.apiKey(context).takeIf { it.isNotBlank() }?.let {
             request.addRequestHeader("Authorization", "Bearer $it")
         }
     }
     val id = dm.enqueue(request)
-    if (id <= 0L) return@runCatching null
+    if (id <= 0L) return@runCatching CivitaiEnqueueResult(null, error = "系统下载服务未能创建任务")
     val record = CivitaiDownload(
         id = id,
+        title = title,
+        fileName = fileName,
+        subdir = subdir,
+        url = url,
+        mime = mime,
+        totalBytes = totalBytes,
+        addedAt = System.currentTimeMillis(),
+        versionId = versionId,
+        modelType = modelType,
+        baseModel = baseModel,
+        retryCount = retryCount,
+    )
+    CivitaiDownloads.add(context, record)
+    CivitaiEnqueueResult(record, source = source)
+}.getOrElse { CivitaiEnqueueResult(null, error = it.message ?: "无法创建下载任务") }
+
+private suspend fun enqueueCivitaiDownload(
+    context: Context,
+    model: CivitaiClient.CivitaiModel,
+    version: CivitaiClient.CivitaiVersion,
+): CivitaiEnqueueResult {
+    val resolved = try {
+        CivitaiClient.resolveDownload(context, version.id)
+    } catch (t: Throwable) {
+        return CivitaiEnqueueResult(null, error = t.message ?: "无法解析下载地址")
+    }
+    val rawName = version.files.firstOrNull()?.name
+        ?.takeIf { it.isNotBlank() }
+        ?: ("${model.name}-${version.id}.safetensors")
+    val name = rawName.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+    val subdir = civitaiSubdir(context, model)
+    val totalBytes = (version.files.firstOrNull()?.sizeKb ?: 0.0).toLong() * 1024L
+    return enqueueResolvedCivitaiDownload(
+        context = context,
         title = model.name,
         fileName = name,
         subdir = subdir,
-        url = url,
+        url = resolved.url,
+        source = resolved.sourceLabel,
         mime = "application/octet-stream",
-        totalBytes = (version.files.firstOrNull()?.sizeKb ?: 0.0).toLong() * 1024L,
-        addedAt = System.currentTimeMillis(),
+        totalBytes = totalBytes,
+        versionId = version.id,
+        modelType = model.displayType,
+        baseModel = version.baseModel,
+        retryCount = 0,
     )
-    CivitaiDownloads.add(context, record)
-    record
-}.getOrNull()
+}
+
+private fun civitaiVersionIdOf(record: CivitaiDownload): Long =
+    record.versionId.takeIf { it > 0L }
+        ?: Regex("/api/download/models/(\\d+)").find(record.url)
+            ?.groupValues?.getOrNull(1)?.toLongOrNull()
+        ?: 0L
+
+private suspend fun retryCivitaiDownload(
+    context: Context,
+    record: CivitaiDownload,
+): CivitaiEnqueueResult {
+    val versionId = civitaiVersionIdOf(record)
+    if (versionId <= 0L) {
+        return CivitaiEnqueueResult(null, error = "旧记录缺少模型版本号，请回到模型库重新点下载")
+    }
+    val resolved = try {
+        CivitaiClient.resolveDownload(context, versionId)
+    } catch (t: Throwable) {
+        return CivitaiEnqueueResult(null, error = t.message ?: "所有下载源仍不可用")
+    }
+    // Drop the failed DownloadManager row before creating the replacement.
+    runCatching {
+        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        dm.remove(record.id)
+    }
+    val title = record.title.ifBlank { record.fileName }
+    val modelType = record.modelType.ifBlank { "模型" }
+    val baseModel = record.baseModel.ifBlank { "Civitai" }
+    val result = enqueueResolvedCivitaiDownload(
+        context = context,
+        title = title,
+        fileName = record.fileName,
+        subdir = record.subdir,
+        url = resolved.url,
+        source = resolved.sourceLabel,
+        mime = record.mime.ifBlank { "application/octet-stream" },
+        totalBytes = record.totalBytes,
+        versionId = versionId,
+        modelType = modelType,
+        baseModel = baseModel,
+        retryCount = record.retryCount + 1,
+    )
+    if (result.record != null) {
+        CivitaiDownloads.remove(context, record.id)
+    }
+    return result
+}
+
+private fun civitaiFailureText(reason: Int): String = when (reason) {
+    1001 -> "目标文件已存在，点“重试/换源”覆盖"
+    in 401..403 -> "需要登录/API Key（$reason），请填写 Civitai API Key 后重试"
+    429 -> "下载源限流（429）"
+    in 500..599 -> "下载源暂时不可用（$reason）"
+    else -> "失败（$reason）"
+}
 
 /**
  * Download ledger: progress, cancel and "open" for files that DownloadManager
@@ -669,16 +799,56 @@ private fun enqueueCivitaiDownload(
 private fun CivitaiDownloadsDialog(
     onDismiss: () -> Unit,
     onChanged: () -> Unit,
+    onOpenSettings: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var records by remember { mutableStateOf(CivitaiDownloads.list(context)) }
     var statuses by remember { mutableStateOf<Map<Long, CivitaiDownloadStatus>>(emptyMap()) }
+    var busy by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val autoRetried = remember { mutableSetOf<Long>() }
+
+    fun startRetry(record: CivitaiDownload) {
+        if (record.id in busy) return
+        busy = busy + record.id
+        note = "正在探测可用下载源（自动换源）…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                retryCivitaiDownload(context, record)
+            }
+            busy = busy - record.id
+            val newRecord = result.record
+            if (newRecord != null) {
+                records = CivitaiDownloads.list(context)
+                note = "已切换到${result.source}重新下载（第 ${newRecord.retryCount} 次重试）"
+                onChanged()
+            } else {
+                note = "重试未开始：${result.error ?: "下载源仍不可用"}"
+            }
+        }
+    }
 
     LaunchedEffect(records) {
         while (true) {
             statuses = records.mapNotNull { r ->
                 CivitaiDownloads.status(context, r.id)?.let { r.id to it }
             }.toMap()
+            // et.283: a 429 (or 5xx) from DownloadManager is transient. Rotate
+            // to another mirror automatically once after a short cooldown;
+            // further attempts stay available via the visible 重试/换源 button.
+            val auto = records.firstOrNull { r ->
+                r.id !in autoRetried && r.retryCount < 1 && r.id !in busy &&
+                    statuses[r.id]?.let { s ->
+                        s.failed && (s.reason == 429 || s.reason in 500..599)
+                    } == true
+            }
+            if (auto != null) {
+                autoRetried.add(auto.id)
+                note = "下载源限流/繁忙，3 秒后自动换源重试…"
+                delay(3000)
+                startRetry(auto)
+            }
             delay(1000)
         }
     }
@@ -698,9 +868,18 @@ private fun CivitaiDownloadsDialog(
             }
         },
         text = {
-            if (records.isEmpty()) {
-                Text("还没有 Civitai 下载任务。", style = MaterialTheme.typography.bodyMedium)
-            } else {
+            Column {
+                note?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
+                if (records.isEmpty()) {
+                    Text("还没有 Civitai 下载任务。", style = MaterialTheme.typography.bodyMedium)
+                } else {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -712,6 +891,8 @@ private fun CivitaiDownloadsDialog(
                         val downloaded = status?.downloaded ?: 0L
                         val total = status?.total?.takeIf { it > 0 } ?: record.totalBytes
                         val progress = if (total > 0) (downloaded.toFloat() / total).coerceIn(0f, 1f) else 0f
+                        val isBusy = record.id in busy
+                        val authNeeded = status?.failed == true && status.reason in 401..403
                         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                             Text(record.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
@@ -731,48 +912,64 @@ private fun CivitaiDownloadsDialog(
                                 )
                                 Text(
                                     when {
+                                        isBusy -> "正在换源重试…"
                                         status.success -> "已完成 · ${formatDownloadBytes(total)}"
-                                        status.failed -> "失败（${status.reason}）"
+                                        status.failed -> civitaiFailureText(status.reason)
                                         status.running -> "${formatDownloadBytes(downloaded)} / ${formatDownloadBytes(total)} · ${(progress * 100).toInt()}%"
                                         else -> "等待中"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (status.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (status.running) {
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (status?.running == true) {
+                                    TextButton(onClick = {
+                                        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                                        dm.remove(record.id)
+                                        CivitaiDownloads.remove(context, record.id)
+                                        records = CivitaiDownloads.list(context)
+                                        statuses = statuses - record.id
+                                        onChanged()
+                                    }) { Text("取消") }
+                                }
+                                if (status?.success == true) {
+                                    TextButton(onClick = { openCivitaiDownload(context, record) }) { Text("打开") }
+                                    TextButton(onClick = { copyCivitaiPath(context, record) }) { Text("复制路径") }
+                                    TextButton(onClick = {
+                                        CivitaiDownloads.remove(context, record.id)
+                                        records = CivitaiDownloads.list(context)
+                                        statuses = statuses - record.id
+                                        onChanged()
+                                    }) { Text("移除记录") }
+                                }
+                                if (status == null || status.failed) {
+                                    TextButton(
+                                        enabled = !isBusy,
+                                        onClick = { startRetry(record) },
+                                    ) { Text(if (isBusy) "换源中…" else "重试/换源") }
+                                    if (authNeeded) {
                                         TextButton(onClick = {
+                                            onDismiss()
+                                            onOpenSettings()
+                                        }) { Text("填写 API Key") }
+                                    }
+                                    TextButton(onClick = {
+                                        runCatching {
                                             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                                             dm.remove(record.id)
-                                            CivitaiDownloads.remove(context, record.id)
-                                            records = CivitaiDownloads.list(context)
-                                            statuses = statuses - record.id
-                                            onChanged()
-                                        }) { Text("取消") }
-                                    }
-                                    if (status.success) {
-                                        TextButton(onClick = { openCivitaiDownload(context, record) }) { Text("打开") }
-                                        TextButton(onClick = { copyCivitaiPath(context, record) }) { Text("复制路径") }
-                                        TextButton(onClick = {
-                                            CivitaiDownloads.remove(context, record.id)
-                                            records = CivitaiDownloads.list(context)
-                                            statuses = statuses - record.id
-                                            onChanged()
-                                        }) { Text("移除记录") }
-                                    }
-                                    if (status.failed) {
-                                        TextButton(onClick = {
-                                            CivitaiDownloads.remove(context, record.id)
-                                            records = CivitaiDownloads.list(context)
-                                            statuses = statuses - record.id
-                                            onChanged()
-                                        }) { Text("移除") }
-                                    }
+                                        }
+                                        CivitaiDownloads.remove(context, record.id)
+                                        records = CivitaiDownloads.list(context)
+                                        statuses = statuses - record.id
+                                        onChanged()
+                                    }) { Text("移除") }
                                 }
                             }
                             HorizontalDivider(Modifier.padding(top = 6.dp))
                         }
                     }
+                }
                 }
             }
         },
@@ -835,7 +1032,7 @@ fun CivitaiSettingsCard() {
     Column(Modifier.fillMaxWidth()) {
         Text("Civitai 在线模型库", style = MaterialTheme.typography.titleMedium)
         Text(
-            "搜索 LoRA / 检查点并交给系统下载。官方 civitai.com 与 civitai.work 的文件 CDN 在国内经常不可达，默认使用 Xget 加速节点（可下载文件）；也可以填自己的代理。只显示 SFW 内容；为防止泄露，API Key 只会发给 civitai.com，不会发给公共镜像。",
+            "搜索 LoRA / 检查点并交给系统下载。官方 civitai.com 与 civitai.work 的文件 CDN 在国内经常不可达，默认使用 Xget 加速节点；下载前会自动探测所有可用镜像并换源，401/429 可在下载管理里点“重试/换源”。部分受限模型需要填写 Civitai API Key（只发给 civitai.com，不会发给公共镜像）。只显示 SFW 内容。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),

@@ -544,12 +544,45 @@ class BackgroundGenerationService : Service() {
                 }
                 attemptWidth = cw
                 attemptHeight = ch
-                attemptSteps = 8
+                attemptSteps = 6
                 attemptSampler = "euler_a"
                 io.github.xororz.localdream.cloud.LogHub.log(
                     io.github.xororz.localdream.cloud.LogHub.Category.GENERATE,
-                    "Extreme-low-end device: pinned to 256/8/euler_a/batch1 (was ${width}x${height}/$steps/$scheduler)",
+                    "Extreme-low-end device: pinned to 256/6/euler_a/batch1 (was ${width}x${height}/$steps/$scheduler)",
                 )
+                }
+            }
+            // et.283：把非骁龙低端 CPU 的画布上限真正应用到当前请求。
+            // 之前 BackendService 只在启动日志写了 "clamp -> 256x256"，但
+            // /generate 请求仍带 UI 的 384x384，导致 8 步在 95% 附近卡很久。
+            if (!ultrafix && !applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                    .getBoolean("force_generate", false)
+            ) {
+                val cap = io.github.xororz.localdream.utils.DeviceCapabilities
+                    .nonQualcommCpuCanvasCap(applicationContext)
+                val longEdge = maxOf(attemptWidth, attemptHeight)
+                if (cap > 0 && longEdge > cap) {
+                    val scale = cap.toDouble() / longEdge.toDouble()
+                    var cw = ((attemptWidth * scale).toInt() / 8) * 8
+                    var ch = ((attemptHeight * scale).toInt() / 8) * 8
+                    cw = cw.coerceAtLeast(64); ch = ch.coerceAtLeast(64)
+                    android.util.Log.i(
+                        "GenerationService",
+                        "et.283 CPU canvas clamp ${attemptWidth}x${attemptHeight} -> ${cw}x${ch} (cap=$cap)",
+                    )
+                    attemptWidth = cw
+                    attemptHeight = ch
+                    io.github.xororz.localdream.cloud.LogHub.log(
+                        io.github.xororz.localdream.cloud.LogHub.Category.GENERATE,
+                        "CPU canvas cap applied -> ${cw}x${ch} (cap=$cap, was ${width}x${height})",
+                    )
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        android.widget.Toast.makeText(
+                            this@BackgroundGenerationService,
+                            "当前为 CPU 兼容模式，已自动使用 ${cw}×${ch} 出图（更快、更稳）",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
                 }
             }
             var cpuRetryDone = false

@@ -462,16 +462,39 @@ object DeviceCapabilities {
         return free in 1L..(4L * 1024 * 1024 * 1024)
     }
 
+    /**
+     * et.283：非骁龙低端 CPU 平台的**实际**画布上限。旧代码只在
+     * BackendService 启动时打印了这个 clamp，BackgroundGenerationService
+     * 发请求时仍用 UI 的 384×384，导致日志写 256、引擎实际跑 384，
+     * 32 位低端机（如 MT6762 + PowerVR GE8320）8 步也卡在 95% 很久。
+     * 现在 UI 默认、请求构造、后端启动共用同一个上限；0 表示不限制。
+     */
+    fun nonQualcommCpuCanvasCap(context: Context): Int {
+        if (socInfo.vendor == SocVendor.QUALCOMM) return 0
+        val highEndMtk = isHighEndMediaTek(context)
+        val gpuCapableMtk = mediatekGpuCapable()
+        val totalGb = totalRamBytes(context) / (1024.0 * 1024.0 * 1024.0)
+        return when {
+            highEndMtk || gpuCapableMtk -> 512
+            totalGb <= 4.0 -> 256
+            else -> 384
+        }
+    }
+
     fun sd15LongEdgeForRam(context: Context): Int {
         // et.41: worst tier first — 256 long edge (a multiple of 8, engine-accepted).
         if (extremeLowRam(context)) return 256
         // et.30: 32-bit (armeabi-v7a) address space is ~2-3GB; 512 on a 32-bit
         // device triggers SIGKILL (exit 137) mid-diffusion. Cap 32-bit to 384.
-        if (!is64Bit()) return 384
+        if (!is64Bit()) return minOf(384, nonQualcommCpuCanvasCap(context).let {
+            if (it > 0) it else 384
+        })
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         // et.39: low-RAM / isLowRamDevice devices default to the safe 384 long edge
         // (and batch is forced to 1 elsewhere) to avoid code=137 under memory pressure.
-        if (am.isLowRamDevice) return 384
+        if (am.isLowRamDevice) return minOf(384, nonQualcommCpuCanvasCap(context).let {
+            if (it > 0) it else 384
+        })
         val total = totalRamBytes(context)
         val gb = total / (1024.0 * 1024.0 * 1024.0)
         val ramBased = when {
@@ -480,12 +503,15 @@ object DeviceCapabilities {
             gb <= 10.0 -> 640
             else -> 768
         }
+        val capped = nonQualcommCpuCanvasCap(context).let {
+            if (it > 0) minOf(ramBased, it) else ramBased
+        }
         // 用户在设置里选的引擎档位优先；AUTO 时仍按内存自适应。
         val mode = EngineProfile.selected(context)
         return if (mode == EngineProfile.Mode.AUTO) {
-            ramBased
+            capped
         } else {
-            minOf(ramBased, EngineProfile.longEdgeCap(context))
+            minOf(capped, EngineProfile.longEdgeCap(context))
         }
     }
 

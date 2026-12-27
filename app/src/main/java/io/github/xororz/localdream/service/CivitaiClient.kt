@@ -35,6 +35,31 @@ object CivitaiClient {
             .build()
     }
 
+    // et.283: a tiny Range: bytes=0-0 preflight before handing a URL to
+    // DownloadManager. DownloadManager cannot switch mirrors, back off on 429
+    // or attach an API key only to civitai.com; doing a probe here lets us
+    // pick a healthy source (and a freshly signed mirror redirect) first.
+    private val probeClient by lazy {
+        Http.client.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(9, TimeUnit.SECONDS)
+            .callTimeout(12, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    data class ResolvedDownload(
+        val url: String,
+        val sourceLabel: String,
+        val httpCode: Int,
+    )
+
+    class CivitaiDownloadException(
+        val httpCode: Int,
+        override val message: String,
+    ) : Exception(message)
+
     // The same query is often reopened while the user compares two models.
     // Keep the parsed page in memory so going back is instant.
     private val memory = object : LruCache<String, CivitaiPage>(12) {}
@@ -203,6 +228,146 @@ object CivitaiClient {
     fun downloadUrl(context: Context, versionId: Long): String =
         "${lastGoodBase ?: baseUrl(context)}/api/download/models/$versionId"
 
+    private fun hostOf(url: String): String = runCatching {
+        java.net.URI(url).host.orEmpty().lowercase()
+    }.getOrDefault("")
+
+    fun isOfficialUrl(url: String): Boolean {
+        val host = hostOf(url)
+        return host == "civitai.com" || host == "www.civitai.com" || host == "api.civitai.com"
+    }
+
+    fun sourceLabelOf(url: String): String {
+        val host = hostOf(url)
+        return when {
+            host == "xget.xi-xu.me" -> "Xget 镜像"
+            host.endsWith("civitai.work") -> "civitai.work 镜像"
+            host == "civitai.com" || host == "www.civitai.com" -> "Civitai 官方"
+            host.isBlank() -> "下载源"
+            else -> host
+        }
+    }
+
+    /**
+     * et.283: resolve a model version to a working download URL by probing
+     * every configured/known mirror with a one-byte range request. Rules:
+     *  - 401/403 on one mirror no longer aborts the download: try the next.
+     *  - 429 is never surfaced before all mirrors were actually tried.
+     *  - the personal API key is attached ONLY to civitai.com requests.
+     *  - the returned URL is the final post-redirect URL from the probe, so
+     *    DownloadManager does not hit a rate-limited mirror a second time.
+     */
+    suspend fun resolveDownload(
+        context: Context,
+        versionId: Long,
+    ): ResolvedDownload = withContext(Dispatchers.IO) {
+        val configured = baseUrl(context)
+        if (versionId <= 0L) {
+            throw CivitaiDownloadException(0, "缺少模型版本号，无法重新解析下载地址")
+        }
+        val bases = buildList {
+            add(configured)
+            lastGoodBase?.let { add(it) }
+            add(DEFAULT_BASE.trimEnd('/'))
+            add("https://civitai.work")
+            add("https://civitai.com")
+        }.map { it.trimEnd('/') }.filter { it.isNotBlank() }.distinct()
+
+        val key = apiKey(context)
+        var saw401 = false
+        var saw403 = false
+        var saw429 = false
+        var lastCode = 0
+        var lastError: String? = null
+        var officialProblem: String? = null
+        var officialAuthDenied = false
+
+        for (base in bases) {
+            val candidate = "$base/api/download/models/$versionId"
+            val req = Request.Builder()
+                .url(candidate)
+                .header("Accept", "*/*")
+                .header("Range", "bytes=0-0")
+                .header("Cache-Control", "no-cache")
+                .header("User-Agent", "NightmareRoad-ET/Civitai")
+                .apply {
+                    // Security: the personal key may only leave the device for
+                    // the official Civitai host, never for a public mirror.
+                    if (isOfficialUrl(candidate) && key.isNotBlank()) {
+                        header("Authorization", "Bearer $key")
+                    }
+                }
+                .build()
+            try {
+                probeClient.newCall(req).execute().use { resp ->
+                    val code = resp.code
+                    if (resp.isSuccessful) {
+                        // Final URL is normally a short-lived signed CDN link;
+                        // use it directly so DownloadManager gets the same
+                        // healthy edge the probe just verified. A localhost or
+                        // non-http redirect is ignored.
+                        val finalUrl = resp.request.url.toString()
+                        val safeUrl = if (finalUrl.startsWith("http://") || finalUrl.startsWith("https://")) {
+                            finalUrl
+                        } else {
+                            candidate
+                        }
+                        return@withContext ResolvedDownload(
+                            url = safeUrl,
+                            sourceLabel = sourceLabelOf(candidate),
+                            httpCode = code,
+                        )
+                    }
+                    when (code) {
+                        401 -> saw401 = true
+                        403 -> saw403 = true
+                        429 -> saw429 = true
+                    }
+                    if (code > 0) lastCode = code
+                    if (isOfficialUrl(candidate)) {
+                        officialProblem = "HTTP $code"
+                        if (code == 401 || code == 403) officialAuthDenied = true
+                    }
+                    android.util.Log.w(
+                        "CivitaiClient",
+                        "download probe ${sourceLabelOf(candidate)} -> HTTP $code",
+                    )
+                }
+            } catch (t: Throwable) {
+                lastError = t.message ?: t.javaClass.simpleName
+                if (isOfficialUrl(candidate)) officialProblem = lastError
+                android.util.Log.w(
+                    "CivitaiClient",
+                    "download probe ${sourceLabelOf(candidate)} failed: $lastError",
+                )
+            }
+        }
+
+        val authDenied = saw401 || saw403
+        val code = when {
+            authDenied && key.isBlank() -> 401
+            saw429 -> 429
+            authDenied -> 401
+            lastCode > 0 -> lastCode
+            else -> 0
+        }
+        val message = when {
+            authDenied && key.isBlank() ->
+                "该模型需要登录 Civitai / 填写 API Key（401），请到设置填写 Key 后点“重试”"
+            authDenied && key.isNotBlank() && !officialAuthDenied ->
+                "已填写 API Key，但 Civitai 官方当前不可达或不可用（${officialProblem ?: "网络错误"}）；公共镜像不接收 Key（401），请换网络后重试"
+            authDenied && key.isNotBlank() ->
+                "Civitai 拒绝下载（401/403）：API Key 无效或该模型要求更高账号权限"
+            saw429 ->
+                "下载源限流（429），已尝试全部镜像仍繁忙，请稍后点“重试”换源"
+            lastCode > 0 ->
+                "所有下载源均不可用（HTTP $lastCode），请稍后重试"
+            else ->
+                "下载源不可达：${lastError ?: "网络错误"}"
+        }
+        throw CivitaiDownloadException(code, message)
+    }
+
     /** Civitai covers are blocked in mainland networks; wsrv.nl can fetch them. */
     fun coverUrl(context: Context, raw: String): String {
         if (raw.isBlank()) return ""
@@ -262,7 +427,7 @@ object CivitaiClient {
                     // Never forward a personal API key to a public accelerator.
                     // Only the official host (or the user's own civitai.com
                     // deployment) receives Authorization.
-                    if (base.startsWith("https://civitai.com")) {
+                    if (isOfficialUrl(base)) {
                         apiKey(context).takeIf { it.isNotBlank() }?.let {
                             header("Authorization", "Bearer $it")
                         }

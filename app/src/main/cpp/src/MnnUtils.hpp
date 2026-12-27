@@ -94,9 +94,10 @@ inline int mnnCpuThreads(int fallback) {
   int cores = std::max(1, (int)std::thread::hardware_concurrency());
   n = std::min(n, cores);
   if (sizeof(void*) < 8) {
-    // 32-bit address space is ~2-3GB: extra thread stacks push peak RSS into
-    // an OOM kill (exit 137). Hard cap for armeabi-v7a.
-    n = std::min(n, 3);
+    // et.283: 旧上限 3 线程让 8 核 32 位机（MT6762 等）只跑不到一半算力，
+    // 384x384/8 步超过 90 秒还卡在 95%。线程栈是虚拟地址，不增加实际 RSS；
+    // 低内存机（≤3.5GB）由 App 侧再把 SD_NUM_THREADS 压到 4，这里放宽到 6。
+    n = std::min(n, 6);
   }
   return std::max(1, n);
 }

@@ -25,6 +25,13 @@ data class CivitaiDownload(
     val mime: String,
     val totalBytes: Long,
     val addedAt: Long,
+    // et.283: keep the Civitai version id and model metadata so a failed
+    // 401/429 row can be retried through another mirror after the app update
+    // (old records without these fields fall back to parsing the URL).
+    val versionId: Long = 0L,
+    val modelType: String = "",
+    val baseModel: String = "",
+    val retryCount: Int = 0,
 ) {
     fun localFile(): File =
         File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "$subdir/$fileName")
@@ -64,6 +71,10 @@ object CivitaiDownloads {
                     mime = o.optString("mime", "application/octet-stream"),
                     totalBytes = o.optLong("totalBytes"),
                     addedAt = o.optLong("addedAt"),
+                    versionId = o.optLong("versionId"),
+                    modelType = o.optString("modelType"),
+                    baseModel = o.optString("baseModel"),
+                    retryCount = o.optInt("retryCount", 0),
                 )
             }
         }
@@ -95,6 +106,10 @@ object CivitaiDownloads {
                 put("mime", item.mime)
                 put("totalBytes", item.totalBytes)
                 put("addedAt", item.addedAt)
+                put("versionId", item.versionId)
+                put("modelType", item.modelType)
+                put("baseModel", item.baseModel)
+                put("retryCount", item.retryCount)
             })
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

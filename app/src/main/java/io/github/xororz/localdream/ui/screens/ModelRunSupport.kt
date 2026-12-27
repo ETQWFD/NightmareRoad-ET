@@ -600,7 +600,10 @@ internal fun defaultGenerationSize(
     // 32-bit/slow CPUs default to 384 (a 64-aligned, ~2.25x sharper middle
     // ground that stays far quicker than 512). The resolution picker still lets
     // a user drop to 256 for speed or go up to 512 for maximum detail.
-    runOnCpu -> if (is64BitAbi()) 512 else 384
+    runOnCpu -> minOf(
+        if (sd15LongEdge > 0) sd15LongEdge else 512,
+        if (is64BitAbi()) 512 else 384,
+    )
 
     else -> 512
 }
