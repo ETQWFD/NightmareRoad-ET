@@ -1,6 +1,6 @@
 {
-  "versionCode": 11,
-  "version": "4.0.4",
-  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/desktop-v4.0.4/NIGTM-Desktop-4.0.4-Portable.zip",
-  "notes": "NIGTM 桌面版 4.0.4：恢复「模型 / 生成 / 社区 / 设置」四页，图片社区支持缩略图懒加载、本地缓存、模糊保护与原图查看；保留模型下载、生成、输出目录与 CPU 线程设置。便携版解压后运行 NIGTM.exe，已内置 JRE 21 与 CPU 推理引擎。"
+  "versionCode": 12,
+  "version": "4.1.0",
+  "url": "https://github.com/ETQWFD/NightmareRoad-ET/releases/download/desktop-v4.1.0/NIGTM-Desktop-4.1.0-Portable.zip",
+  "notes": "NIGTM 桌面版 4.1.0（4.1.0-desktop.1）：把手机版主流程补全为「模型 / 生成 / 社区 / 历史 / 设置」五页。1) 模型页新增本地导入 .safetensors/.ckpt/.gguf、LoRA 导入与右键重命名/删除；新增 Civitai 版本 ID 在线下载与 .safetensors 直链下载，复用手机版 1 字节 Range 源探测、401/429 自动换源和 API Key 只发 civitai.com 的规则；内置 37 个 CPU 模型继续支持 HF / hf-mirror / ModelScope 断点续传与 safetensors 校验。2) 生成页新增「图生图 · 修图」（--init-img / --strength 可调重绘强度）、ControlNet（--control-net / --control-image / --control-strength）、LoRA（--lora-model-dir 与 <lora:名称:权重>，权重 0.10–1.20）、右上角模型切换；保留 5 种画幅、512/640/768、6 种采样器、步数、CFG、种子与 1~4 张连出、proj 实时预览和输出保存。3) 新增本地历史页：每次生成自动记录图片、提示词、模型、种子、LoRA 与画幅，支持看原图、一键复用全部参数、删除记录与文件，重启不丢。4) 设置页新增 LoRA 目录、临时文件与缩略图缓存清理、社区内容保护开关、最新公告、检查桌面版更新、开源仓库/官网入口与完整引擎状态检测；开启 Java 系统代理支持。5) 便携包继续内置官方 stable-diffusion.cpp 完整 CPU 引擎（sd-cli.exe / stable-diffusion.dll / sd-server.exe / ggml*.dll）与 JRE 21，解压运行 NIGTM.exe 即可。Windows 专属的 QNN/Hexagon NPU、OpenCL GPU、Anima DiT 与手机 .mnn 专属包没有 Windows 实现，电脑版 NPU 分组会如实加锁，不伪装支持。"
 }

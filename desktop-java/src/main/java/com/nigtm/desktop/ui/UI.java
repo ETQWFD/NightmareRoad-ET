@@ -62,8 +62,11 @@ public final class UI {
         sp.setBorder(null);
         sp.setOpaque(false);
         sp.getViewport().setOpaque(false);
+        sp.getViewport().setBackground(Theme.BG);
         sp.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         sp.getVerticalScrollBar().setUnitIncrement(22);
+        sp.getVerticalScrollBar().setOpaque(false);
+        sp.getVerticalScrollBar().setBackground(Theme.BG);
         sp.getVerticalScrollBar().setPreferredSize(new Dimension(6, 10));
         sp.getVerticalScrollBar().setUI(new BasicScrollBarUI() {
             protected void configureScrollBarColors() { thumbColor = new Color(0x3A3F63); trackColor = new Color(0, 0, 0, 0); }

@@ -35,7 +35,7 @@ public final class Downloader {
         for (String url : urls) {
             if (cancelled) throw new IOException("已暂停");
             try {
-                downloadOne(url, part, m.localPath(), p);
+                downloadOne(url, part, m.localPath(), p, null);
                 validate(m, m.localPath());
                 return;
             } catch (Exception e) {
@@ -52,12 +52,45 @@ public final class Downloader {
         try { return URI.create(url).getHost(); } catch (Exception e) { return "未知源"; }
     }
 
-    private static void downloadOne(String url, Path part, Path target, Progress p) throws Exception {
+    private static boolean isOfficialCivitai(String url) {
+        String h = host(url).toLowerCase(Locale.ROOT);
+        return h.equals("civitai.com") || h.equals("www.civitai.com") || h.equals("api.civitai.com");
+    }
+
+    /** 通用模型/ LoRA 下载：给 Civitai 或直链使用，支持断点续传与 safetensors 校验。 */
+    public static Path downloadUrl(String url, String desiredName, Path targetDir, String apiKey, Progress p) throws Exception {
+        cancelled = false;
+        if (url == null || url.isBlank()) throw new IOException("下载地址为空");
+        if (!url.startsWith("http://") && !url.startsWith("https://")) throw new IOException("下载地址必须是 http/https");
+        Files.createDirectories(targetDir);
+        String fn = (desiredName == null ? "" : desiredName).replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]", "_").trim();
+        if (fn.isEmpty()) fn = "NIGTM_model_" + System.currentTimeMillis() + ".safetensors";
+        if (!fn.toLowerCase(Locale.ROOT).endsWith(".safetensors") && !fn.toLowerCase(Locale.ROOT).endsWith(".ckpt")
+                && !fn.toLowerCase(Locale.ROOT).endsWith(".gguf") && !fn.toLowerCase(Locale.ROOT).endsWith(".pt"))
+            fn += ".safetensors";
+        Path target = targetDir.resolve(fn);
+        if (Files.exists(target)) {
+            String base = Catalog.stripExt(fn), ext = fn.substring(base.length());
+            target = targetDir.resolve(base + "_" + (System.currentTimeMillis() % 100000) + ext);
+        }
+        Path part = target.resolveSibling(target.getFileName().toString() + ".part");
+        String key = isOfficialCivitai(url) ? apiKey : null;
+        downloadOne(url, part, target, p, key);
+        if (!validFile(target)) {
+            Files.deleteIfExists(target);
+            throw new IOException("下载文件不是有效模型（可能被截断或返回了网页）");
+        }
+        return target;
+    }
+
+    private static void downloadOne(String url, Path part, Path target, Progress p, String apiKey) throws Exception {
         long have = Files.isRegularFile(part) ? Files.size(part) : 0;
         HttpRequest.Builder rb = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofHours(2))
                 .header("User-Agent", "NIGTM-Desktop/" + AppEnv.version)
                 .header("Accept", "*/*");
+        if (apiKey != null && !apiKey.isBlank() && isOfficialCivitai(url))
+            rb.header("Authorization", "Bearer " + apiKey.trim());
         if (have > 0) rb.header("Range", "bytes=" + have + "-");
         HttpResponse<InputStream> resp = HTTP.send(rb.GET().build(), HttpResponse.BodyHandlers.ofInputStream());
         int code = resp.statusCode();

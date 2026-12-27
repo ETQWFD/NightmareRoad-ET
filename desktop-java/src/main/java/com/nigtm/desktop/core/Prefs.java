@@ -39,6 +39,12 @@ public final class Prefs {
         save();
     }
 
+    public static void remove(String k) {
+        if (map.remove(k) != null) save();
+    }
+
+    public static Map<String, Object> all() { return Collections.unmodifiableMap(map); }
+
     public static synchronized void save() {
         try {
             StringBuilder b = new StringBuilder("{\n");

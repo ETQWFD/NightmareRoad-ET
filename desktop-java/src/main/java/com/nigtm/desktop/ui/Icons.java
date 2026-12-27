@@ -8,7 +8,8 @@ import javax.swing.Icon;
 public final class Icons {
     public static final int HOME = 0, SPARK = 1, GALLERY = 2, GEAR = 3, SEARCH = 4,
             BACK = 5, CLOSE = 6, MIN = 7, DOWNLOAD = 8, CHECK = 9, FOLDER = 10,
-            REFRESH = 11, TRASH = 12, PALETTE = 13, INFO = 14, STOP = 15, IMAGE = 16, MAX = 17, LOCK = 18;
+            REFRESH = 11, TRASH = 12, PALETTE = 13, INFO = 14, STOP = 15, IMAGE = 16, MAX = 17, LOCK = 18,
+            HISTORY = 19, IMPORT = 20, BELL = 21, EDIT = 22, LINK = 23;
 
     public static void paint(Graphics2D g, int icon, int x, int y, int size, Color c, float sw) {
         Graphics2D g2 = (Graphics2D) g.create();
@@ -122,6 +123,36 @@ public final class Icons {
                 g2.draw(new Ellipse2D.Double(7, 8, 2.8, 2.8));
                 Path2D p = new Path2D.Double();
                 p.moveTo(4.5, 17); p.lineTo(10, 11.8); p.lineTo(14, 15.2); p.lineTo(20, 9.2); g2.draw(p);
+            }
+            case HISTORY -> {
+                g2.draw(new Ellipse2D.Double(4, 4, 16, 16));
+                g2.draw(new Line2D.Double(12, 7.5, 12, 12));
+                g2.draw(new Line2D.Double(12, 12, 15.5, 14.2));
+            }
+            case IMPORT -> {
+                g2.draw(new Line2D.Double(12, 15, 12, 3.5));
+                Path2D p = new Path2D.Double();
+                p.moveTo(7.5, 8); p.lineTo(12, 3.5); p.lineTo(16.5, 8); g2.draw(p);
+                g2.draw(new RoundRectangle2D.Double(4, 13.5, 16, 7, 2, 2));
+            }
+            case BELL -> {
+                Path2D p = new Path2D.Double();
+                p.moveTo(5.5, 17); p.lineTo(6.5, 15.2); p.lineTo(6.5, 10.5);
+                p.curveTo(6.5, 7.5, 8.5, 5.5, 12, 5.5); p.curveTo(15.5, 5.5, 17.5, 7.5, 17.5, 10.5);
+                p.lineTo(17.5, 15.2); p.lineTo(18.5, 17); p.closePath(); g2.draw(p);
+                g2.draw(new Arc2D.Double(9.5, 17, 5, 5, 180, 180, Arc2D.OPEN));
+                g2.draw(new Line2D.Double(12, 3, 12, 5.5));
+            }
+            case EDIT -> {
+                Path2D p = new Path2D.Double();
+                p.moveTo(4, 20); p.lineTo(4.8, 15.8); p.lineTo(15.5, 5.1);
+                p.lineTo(18.9, 8.5); p.lineTo(8.2, 19.2); p.closePath(); g2.draw(p);
+                g2.draw(new Line2D.Double(13.5, 7.2, 16.8, 10.5));
+            }
+            case LINK -> {
+                g2.draw(new Arc2D.Double(3, 8, 9, 8, 45, 180, Arc2D.OPEN));
+                g2.draw(new Arc2D.Double(12, 8, 9, 8, 225, 180, Arc2D.OPEN));
+                g2.draw(new Line2D.Double(8.5, 12.2, 15.5, 12.2));
             }
         }
         g2.dispose();

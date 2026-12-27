@@ -237,13 +237,13 @@ fun UpscaleScreen(navController: NavController, modifier: Modifier = Modifier) {
                 Log.d("UpscaleScreen", "COMMAND: ${command.joinToString(" ")}")
                 Log.d("UpscaleScreen", "LD_LIBRARY_PATH=${env["LD_LIBRARY_PATH"]}")
 
-                val processBuilder = ProcessBuilder(command).apply {
-                    directory(File(nativeDir))
-                    redirectErrorStream(true)
-                    environment().putAll(env)
-                }
-
-                val proc = processBuilder.start()
+                // et.284: 32 位 ROM 可执行位缺失时回退到应用可写目录。
+                val proc = io.github.xororz.localdream.utils.EngineExec.start(
+                    context,
+                    command,
+                    File(nativeDir),
+                    env,
+                )
                 backendProcess = proc
 
                 Thread {

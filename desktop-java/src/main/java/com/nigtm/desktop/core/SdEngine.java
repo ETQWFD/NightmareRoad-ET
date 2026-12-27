@@ -19,6 +19,14 @@ public final class SdEngine {
         public int steps = 20, width = 512, height = 512, count = 1, seed = -1;
         public double cfg = 7.0;
         public int threads = Math.max(1, Runtime.getRuntime().availableProcessors());
+        /** 可选图生图输入、重绘强度与 LoRA。 */
+        public Path initImage;
+        public double strength = 0.6;
+        public String lora = "";
+        public double loraWeight = 0.8;
+        /** 可选 ControlNet 控制图与模型（都需要选择才传给引擎）。 */
+        public Path controlImage, controlNet;
+        public double controlStrength = 0.9;
     }
 
     public interface Listener {
@@ -26,6 +34,7 @@ public final class SdEngine {
         void onProgress(int percent, Path preview);
         void onFinish(List<Path> outputs);
         void onError(String message);
+        default void onSeed(long seed) {}
     }
 
     private static volatile Process process;
@@ -66,29 +75,12 @@ public final class SdEngine {
             int interval = Math.max(1, Math.min(r.steps, r.steps / 15));
             for (Path old : previews()) Files.deleteIfExists(old);
             int seed = r.seed > 0 ? r.seed : new Random().nextInt(1_000_000_000);
+            l.onSeed(seed);
             for (int i = 0; i < Math.max(1, r.count); i++) {
                 Path out = AppEnv.outputsDir.resolve("NIGTM_" +
                         LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS")) +
                         "_" + (i + 1) + ".png");
-                List<String> cmd = new ArrayList<>(List.of(
-                        AppEnv.sdCli().toString(),
-                        "-m", r.model.localPath().toString(),
-                        "-p", r.prompt == null ? "" : r.prompt,
-                        "-n", r.negative == null ? "" : r.negative,
-                        "--steps", String.valueOf(r.steps),
-                        "--cfg-scale", String.format(java.util.Locale.ROOT, "%.2f", r.cfg),
-                        "--width", String.valueOf(r.width),
-                        "--height", String.valueOf(r.height),
-                        "--sampling-method", samplerToCli(r.sampler),
-                        "-t", String.valueOf(Math.max(1, r.threads)),
-                        "--seed", String.valueOf(seed + i),
-                        // stable-diffusion.cpp 的预览方法里 vae 每一步都解码，
-                        // CPU 上会把出图拖得很慢；proj 不依赖额外 TAESD 模型，
-                        // 作为实时预览更轻，完成图仍由 VA 解码。
-                        "--preview", "proj",
-                        "--preview-path", AppEnv.tmpDir.resolve("pv_%03d.png").toString(),
-                        "--preview-interval", String.valueOf(interval),
-                        "-o", out.toString()));
+                List<String> cmd = buildCommand(r, out, seed + i, interval);
                 ProcessBuilder pb = new ProcessBuilder(cmd);
                 pb.directory(AppEnv.engineDir.toFile());
                 pb.redirectErrorStream(true);
@@ -121,6 +113,59 @@ public final class SdEngine {
             running.set(false);
             process = null;
         }
+    }
+
+
+    /** 组装真实 sd-cli 参数，供生成线程与离线自测共用。 */
+    public static List<String> buildCommand(Request r, Path out, int seed, int interval) {
+        List<String> cmd = new ArrayList<>(List.of(
+                AppEnv.sdCli() == null ? "sd-cli.exe" : AppEnv.sdCli().toString(),
+                "-m", r.model.localPath().toString(),
+                "-p", promptWithLora(r),
+                "-n", r.negative == null ? "" : r.negative,
+                "--steps", String.valueOf(r.steps),
+                "--cfg-scale", String.format(java.util.Locale.ROOT, "%.2f", r.cfg),
+                "--width", String.valueOf(r.width),
+                "--height", String.valueOf(r.height),
+                "--sampling-method", samplerToCli(r.sampler),
+                "-t", String.valueOf(Math.max(1, r.threads)),
+                "--seed", String.valueOf(seed),
+                // stable-diffusion.cpp 的预览方法里 vae 每一步都解码，
+                // CPU 上会把出图拖得很慢；proj 不依赖额外 TAESD 模型，
+                // 作为实时预览更轻，完成图仍由 VAE 解码。
+                "--preview", "proj",
+                "--preview-path", AppEnv.tmpDir.resolve("pv_%03d.png").toString(),
+                "--preview-interval", String.valueOf(interval),
+                "-o", out.toString()));
+        if (r.initImage != null) {
+            cmd.add("--init-img");
+            cmd.add(r.initImage.toString());
+            cmd.add("--strength");
+            cmd.add(String.format(java.util.Locale.ROOT, "%.2f", Math.max(0.05, Math.min(0.95, r.strength))));
+        }
+        if (r.lora != null && !r.lora.isBlank()) {
+            cmd.add("--lora-model-dir");
+            cmd.add(AppEnv.lorasDir.toString());
+        }
+        if (r.controlImage != null && r.controlNet != null) {
+            cmd.add("--control-net");
+            cmd.add(r.controlNet.toString());
+            cmd.add("--control-image");
+            cmd.add(r.controlImage.toString());
+            cmd.add("--control-strength");
+            cmd.add(String.format(java.util.Locale.ROOT, "%.2f", Math.max(0.05, Math.min(2.0, r.controlStrength))));
+        }
+        return cmd;
+    }
+
+    private static String promptWithLora(Request r) {
+        String p = r.prompt == null ? "" : r.prompt.trim();
+        if (r.lora != null && !r.lora.isBlank()) {
+            String name = Catalog.stripExt(Path.of(r.lora).getFileName().toString());
+            p = p + " <lora:" + name + ":" + String.format(java.util.Locale.ROOT, "%.2f",
+                    Math.max(0.05, Math.min(1.5, r.loraWeight))) + ">";
+        }
+        return p;
     }
 
     private static List<Path> previews() throws IOException {

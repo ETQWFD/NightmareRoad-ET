@@ -21,6 +21,9 @@ public class MainWindow extends JFrame {
     public final List<Page> pages = new ArrayList<>();
     public Catalog.Model currentModel;
     public GenerateScreen generateScreen;
+    public HistoryScreen historyScreen;
+    private static final String[] KEYS = {"home", "generate", "gallery", "history", "settings"};
+    private static final String[] LABELS = {"模型", "生成", "社区", "历史", "设置"};
     private int selected = 0;
     private Rectangle restoreBounds;
     private boolean maximized;
@@ -44,7 +47,7 @@ public class MainWindow extends JFrame {
         JPanel navWrap = new JPanel(new BorderLayout());
         navWrap.setOpaque(false);
         navWrap.setBorder(BorderFactory.createEmptyBorder(0, 10, 6, 10));
-        navWrap.add(new Widgets.NavBar(0, new String[]{"模型", "生成", "社区", "设置"}, this::switchTo), BorderLayout.CENTER);
+        navWrap.add(new Widgets.NavBar(0, LABELS, this::switchTo), BorderLayout.CENTER);
         root.add(navWrap, BorderLayout.SOUTH);
 
         setContentPane(root);
@@ -64,10 +67,12 @@ public class MainWindow extends JFrame {
         HomeScreen home = new HomeScreen(this);
         generateScreen = new GenerateScreen(this);
         GalleryScreen gallery = new GalleryScreen(this);
+        historyScreen = new HistoryScreen(this);
         SettingsScreen settings = new SettingsScreen(this);
         addPage(home, "home");
         addPage(generateScreen, "generate");
         addPage(gallery, "gallery");
+        addPage(historyScreen, "history");
         addPage(settings, "settings");
         switchTo(0);
 
@@ -185,13 +190,13 @@ public class MainWindow extends JFrame {
 
     public void switchTo(int index) {
         selected = index;
-        cards.show(content, new String[]{"home", "generate", "gallery", "settings"}[index]);
+        cards.show(content, KEYS[index]);
         pages.get(index).onShow();
         // 重建导航选中态
         JPanel root = (JPanel) getContentPane();
         JPanel navWrap = (JPanel) root.getComponent(2);
         navWrap.removeAll();
-        navWrap.add(new Widgets.NavBar(index, new String[]{"模型", "生成", "社区", "设置"}, this::switchTo), BorderLayout.CENTER);
+        navWrap.add(new Widgets.NavBar(index, LABELS, this::switchTo), BorderLayout.CENTER);
         navWrap.revalidate();
         navWrap.repaint();
     }

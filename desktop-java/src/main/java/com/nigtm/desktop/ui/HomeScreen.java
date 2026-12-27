@@ -3,11 +3,15 @@ package com.nigtm.desktop.ui;
 import com.nigtm.desktop.core.AppEnv;
 import com.nigtm.desktop.core.Catalog;
 import com.nigtm.desktop.core.Downloader;
+import com.nigtm.desktop.core.Prefs;
+import com.nigtm.desktop.core.RemoteExtras;
 
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.*;
 import java.awt.geom.RoundRectangle2D;
+import java.io.File;
+import java.nio.file.*;
 import java.util.*;
 import java.util.List;
 
@@ -19,6 +23,7 @@ public class HomeScreen implements Page {
     private final List<ModelCard> cards = new ArrayList<>();
     private final JTextField search = new Widgets.HintField("搜索模型（中文 / 英文 / 型号）…");
     private final JLabel countLabel;
+    private final JLabel subtitleLabel;
     private int tab = 0;
     private JComponent tabCpu, tabNpu;
 
@@ -36,8 +41,9 @@ public class HomeScreen implements Page {
         titleRow.add(countLabel, BorderLayout.EAST);
         head.add(titleRow);
         head.add(Box.createVerticalStrut(3));
-        head.add(UI.sub("CPU 本地推理 · 37 个模型可直接运行"));
-        head.add(Box.createVerticalStrut(14));
+        subtitleLabel = UI.sub("CPU 本地推理 · 正在读取模型目录");
+        head.add(subtitleLabel);
+        head.add(Box.createVerticalStrut(11));
 
         // 搜索框
         JPanel searchBox = new JPanel(new BorderLayout(8, 0)) {
@@ -69,7 +75,18 @@ public class HomeScreen implements Page {
         });
         searchBox.add(search, BorderLayout.CENTER);
         head.add(searchBox);
-        head.add(Box.createVerticalStrut(12));
+        head.add(Box.createVerticalStrut(9));
+
+        // 手机版首页的导入入口：本地模型、LoRA、Civitai/直链、公告
+        JPanel actions = new JPanel(new GridLayout(1, 4, 6, 0));
+        actions.setOpaque(false);
+        actions.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
+        actions.add(smallAction("导入模型", Icons.IMPORT, this::importModel));
+        actions.add(smallAction("导入LoRA", Icons.SPARK, this::importLora));
+        actions.add(smallAction("在线模型", Icons.DOWNLOAD, this::openOnlineDialog));
+        actions.add(smallAction("公告", Icons.BELL, this::showAnnouncement));
+        head.add(actions);
+        head.add(Box.createVerticalStrut(11));
 
         // 分栏
         JPanel tabs = UI.hbox();
@@ -91,6 +108,190 @@ public class HomeScreen implements Page {
         root.add(UI.scroll(listWrap), BorderLayout.CENTER);
 
         refresh();
+    }
+
+    private JComponent smallAction(String text, int icon, Runnable action) {
+        JComponent c = new JComponent() {
+            boolean hover;
+            {
+                setPreferredSize(new Dimension(10, 32));
+                setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                addMouseListener(new MouseAdapter() {
+                    public void mouseEntered(MouseEvent e) { hover = true; repaint(); }
+                    public void mouseExited(MouseEvent e) { hover = false; repaint(); }
+                    public void mouseClicked(MouseEvent e) { action.run(); }
+                });
+            }
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = Theme.g2(g);
+                Theme.fillRound(g2, 0, 0, getWidth(), getHeight(), 12, hover ? Theme.CARD_HI : Theme.CARD);
+                Theme.drawRound(g2, 0, 0, getWidth() - 1, getHeight() - 1, 12, Theme.OUTLINE, 1f);
+                Icons.paint(g2, icon, 7, (getHeight() - 14) / 2, 14, Theme.PRIMARY, 1.7f);
+                g2.setFont(Theme.medium(10.5f));
+                g2.setColor(Theme.TEXT);
+                FontMetrics fm = g2.getFontMetrics();
+                g2.drawString(text, 25, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+                g2.dispose();
+            }
+        };
+        return c;
+    }
+
+    private void importModel() {
+        JFileChooser fc = new JFileChooser();
+        fc.setDialogTitle("导入本地 safetensors / ckpt / gguf 模型");
+        fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("模型 (*.safetensors, *.ckpt, *.gguf)", "safetensors", "ckpt", "gguf"));
+        if (fc.showOpenDialog(root) != JFileChooser.APPROVE_OPTION) return;
+        File src = fc.getSelectedFile();
+        UI.toast(root, "正在校验并导入模型…");
+        new Thread(() -> {
+            try {
+                Catalog.Model m = Catalog.importModel(src.toPath());
+                SwingUtilities.invokeLater(() -> {
+                    tab = 0; tabCpu.repaint(); tabNpu.repaint(); refresh();
+                    win.openGenerate(m);
+                    UI.toast(root, "模型已导入：" + m.title());
+                });
+            } catch (Exception ex) {
+                SwingUtilities.invokeLater(() -> UI.toast(root, "导入失败：" + ex.getMessage()));
+            }
+        }, "import-model").start();
+    }
+
+    private void importLora() {
+        JFileChooser fc = new JFileChooser();
+        fc.setDialogTitle("导入 LoRA 文件");
+        fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("LoRA (*.safetensors, *.pt, *.ckpt)", "safetensors", "pt", "ckpt"));
+        if (fc.showOpenDialog(root) != JFileChooser.APPROVE_OPTION) return;
+        new Thread(() -> {
+            try {
+                Catalog.Lora l = Catalog.importLora(fc.getSelectedFile().toPath());
+                SwingUtilities.invokeLater(() -> UI.toast(root, "LoRA 已导入：" + l.name + " · 在生成页选择"));
+            } catch (Exception ex) {
+                SwingUtilities.invokeLater(() -> UI.toast(root, "LoRA 导入失败：" + ex.getMessage()));
+            }
+        }, "import-lora").start();
+    }
+
+    private void openOnlineDialog() {
+        JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(root), "在线导入模型", Dialog.ModalityType.APPLICATION_MODAL);
+        dlg.setUndecorated(true);
+        JPanel panel = new JPanel();
+        panel.setBackground(Theme.SURFACE);
+        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+        panel.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(new Color(0x343958), 1),
+                BorderFactory.createEmptyBorder(18, 18, 18, 18)));
+        JLabel title = UI.label("在线导入模型", Theme.bold(17f), Theme.TEXT);
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(title);
+        panel.add(Box.createVerticalStrut(5));
+        JLabel hint = UI.label("Civitai 版本 ID 或模型直链，支持断点续传与 safetensors 校验", Theme.regular(11f), Theme.MUTED);
+        hint.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(hint);
+        panel.add(Box.createVerticalStrut(12));
+        JLabel k1 = UI.label("Civitai 模型版本 ID", Theme.medium(11.5f), Theme.MUTED);
+        k1.setAlignmentX(Component.LEFT_ALIGNMENT); panel.add(k1);
+        Widgets.TextField verField = new Widgets.TextField("例如 128713（不是模型 ID）");
+        verField.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40)); verField.setPreferredSize(new Dimension(340, 40));
+        verField.setAlignmentX(Component.LEFT_ALIGNMENT); panel.add(verField);
+        panel.add(Box.createVerticalStrut(8));
+        JLabel k2 = UI.label("Civitai API Key（可选，只发给 civitai.com）", Theme.medium(11.5f), Theme.MUTED);
+        k2.setAlignmentX(Component.LEFT_ALIGNMENT); panel.add(k2);
+        Widgets.TextField keyField = new Widgets.TextField("遇到 401/403 时填写");
+        keyField.setText(Prefs.get("civitai_key", ""));
+        keyField.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40)); keyField.setPreferredSize(new Dimension(340, 40));
+        keyField.setAlignmentX(Component.LEFT_ALIGNMENT); panel.add(keyField);
+        panel.add(Box.createVerticalStrut(8));
+        JLabel k3 = UI.label("或直接填写 .safetensors 下载直链", Theme.medium(11.5f), Theme.MUTED);
+        k3.setAlignmentX(Component.LEFT_ALIGNMENT); panel.add(k3);
+        Widgets.TextField urlField = new Widgets.TextField("https://…/model.safetensors");
+        urlField.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40)); urlField.setPreferredSize(new Dimension(340, 40));
+        urlField.setAlignmentX(Component.LEFT_ALIGNMENT); panel.add(urlField);
+        panel.add(Box.createVerticalStrut(14));
+        JPanel btns = UI.hbox();
+        btns.setAlignmentX(Component.LEFT_ALIGNMENT);
+        Widgets.MButton go = new Widgets.MButton("开始下载", Widgets.MButton.Kind.PRIMARY);
+        go.setFont(Theme.bold(12.5f));
+        go.addActionListener(e -> {
+            String key = keyField.getText().trim();
+            if (!key.isBlank() || !Prefs.get("civitai_key", "").equals(key)) Prefs.put("civitai_key", key);
+            String vid = verField.getText().trim();
+            String url = urlField.getText().trim();
+            dlg.dispose();
+            if (!url.isBlank()) {
+                String fn = url.replaceAll("[?#].*$", "");
+                int slash = fn.lastIndexOf('/');
+                if (slash >= 0) fn = fn.substring(slash + 1);
+                downloadRemote(url, fn, AppEnv.modelsDir, "", false);
+            } else if (!vid.isBlank()) {
+                long id;
+                try { id = Long.parseLong(vid.replaceAll("\\D", "")); } catch (Exception ex) { UI.toast(root, "请填写正确的数字版本 ID"); return; }
+                downloadCivitai(id, key, false);
+            } else UI.toast(root, "请填写 Civitai 版本 ID 或模型直链");
+        });
+        Widgets.MButton cancel = new Widgets.MButton("取消", Widgets.MButton.Kind.GHOST);
+        cancel.setFont(Theme.bold(12.5f));
+        cancel.addActionListener(e -> dlg.dispose());
+        btns.add(go); btns.add(Box.createHorizontalStrut(8)); btns.add(cancel);
+        panel.add(btns);
+        dlg.setContentPane(panel);
+        dlg.pack();
+        dlg.setSize(Math.max(380, dlg.getWidth()), dlg.getHeight());
+        dlg.setLocationRelativeTo(root);
+        dlg.setVisible(true);
+    }
+
+    private void downloadCivitai(long versionId, String key, boolean lora) {
+        UI.toast(root, "正在解析 Civitai 下载源…");
+        new Thread(() -> {
+            try {
+                RemoteExtras.CivitaiFile f = RemoteExtras.resolveCivitaiDownload(versionId);
+                boolean isLora = lora || f.type.toLowerCase(Locale.ROOT).contains("lora");
+                Path dir = isLora ? AppEnv.lorasDir : AppEnv.modelsDir;
+                downloadRemote(f.downloadUrl, f.name, dir, key, isLora);
+            } catch (Exception ex) {
+                SwingUtilities.invokeLater(() -> UI.toast(root, "Civitai 下载失败：" + ex.getMessage()));
+            }
+        }, "civitai-resolve").start();
+    }
+
+    private void downloadRemote(String url, String fileName, Path dir, String key, boolean lora) {
+        UI.toast(root, "开始下载 " + fileName);
+        new Thread(() -> {
+            try {
+                Path p = Downloader.downloadUrl(url, fileName, dir, key, null);
+                SwingUtilities.invokeLater(() -> {
+                    Catalog.scanCustom(); Catalog.scanLoras(); refresh();
+                    UI.toast(root, (lora ? "LoRA " : "模型 ") + p.getFileName() + " 下载完成");
+                });
+            } catch (Exception ex) {
+                SwingUtilities.invokeLater(() -> UI.toast(root, "下载失败：" + ex.getMessage()));
+            }
+        }, "remote-download").start();
+    }
+
+    private void showAnnouncement() {
+        UI.toast(root, "正在加载最新公告…");
+        new Thread(() -> {
+            try {
+                RemoteExtras.Announcement a = RemoteExtras.latestAnnouncement();
+                SwingUtilities.invokeLater(() -> showLongMessage(a.title, a.content));
+            } catch (Exception ex) {
+                SwingUtilities.invokeLater(() -> UI.toast(root, "公告加载失败：" + ex.getMessage()));
+            }
+        }, "announcement").start();
+    }
+
+    public static void showLongMessage(String title, String content) {
+        JTextArea area = new JTextArea(content == null ? "" : content);
+        area.setEditable(false); area.setLineWrap(true); area.setWrapStyleWord(true);
+        area.setFont(Theme.regular(12.5f)); area.setForeground(Theme.TEXT); area.setBackground(Theme.CARD);
+        area.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+        JScrollPane sp = new JScrollPane(area);
+        sp.setPreferredSize(new Dimension(340, 330));
+        sp.setBorder(BorderFactory.createLineBorder(Theme.OUTLINE));
+        JOptionPane.showMessageDialog(null, sp, title == null ? "公告" : title, JOptionPane.INFORMATION_MESSAGE);
     }
 
     private JComponent tabButton(String text, int idx) {
@@ -123,15 +324,21 @@ public class HomeScreen implements Page {
     }
 
     public void refresh() {
+        Catalog.scanCustom();
+        Catalog.scanLoras();
         String q = search.getText().trim().toLowerCase(Locale.ROOT);
         list.removeAll();
         cards.clear();
         int ready = 0;
         int shown = 0;
+        int cpuTotal = 0, cpuReady = 0, customs = 0;
+        for (Catalog.Model m : Catalog.models) if (!m.npu) {
+            cpuTotal++; if (m.ready()) cpuReady++; if (m.custom) customs++;
+        }
         for (Catalog.Model m : Catalog.models) {
             if ((tab == 0) != !m.npu) continue;
             if (m.ready()) ready++;
-            if (!q.isEmpty() && !(m.name + " " + m.id + " " + m.desc).toLowerCase(Locale.ROOT).contains(q)) continue;
+            if (!q.isEmpty() && !(m.title() + " " + m.name + " " + m.id + " " + m.desc).toLowerCase(Locale.ROOT).contains(q)) continue;
             ModelCard c = new ModelCard(m);
             cards.add(c);
             list.add(c);
@@ -147,6 +354,8 @@ public class HomeScreen implements Page {
             list.add(empty);
         }
         countLabel.setText("就绪 " + ready + " · 共 " + shown);
+        if (subtitleLabel != null) subtitleLabel.setText("CPU 本地推理 · " + cpuTotal + " 个模型（已就绪 " + cpuReady
+                + (customs > 0 ? " · 本地 " + customs : "") + "）");
         list.revalidate();
         list.repaint();
     }
@@ -198,7 +407,7 @@ public class HomeScreen implements Page {
                     GradientPaint gp = new GradientPaint(0, 0, grad(m.id, 0), getWidth(), getHeight(), grad(m.id, 1));
                     g2.setPaint(gp);
                     g2.fillRoundRect(0, 0, getWidth(), getHeight(), 14, 14);
-                    String ini = initials(m.name);
+                    String ini = initials(m.title());
                     g2.setFont(Theme.bold(17f));
                     g2.setColor(new Color(255, 255, 255, 220));
                     FontMetrics fm = g2.getFontMetrics();
@@ -215,18 +424,19 @@ public class HomeScreen implements Page {
             body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
             JPanel nameRow = UI.hbox();
             nameRow.setOpaque(false);
-            JLabel name = UI.label(m.name, Theme.bold(14f), Theme.TEXT);
+            JLabel name = UI.label(m.title(), Theme.bold(14f), Theme.TEXT);
             nameRow.add(name);
             nameRow.add(Box.createHorizontalStrut(7));
-            nameRow.add(chip(m.npu ? "NPU" : "CPU", m.npu ? new Color(0x4A3B23) : new Color(0x243B33),
-                    m.npu ? new Color(0xFFC46B) : Theme.GREEN));
+            nameRow.add(chip(m.custom ? "本地" : m.npu ? "NPU" : "CPU",
+                    m.custom ? new Color(0x24304A) : m.npu ? new Color(0x4A3B23) : new Color(0x243B33),
+                    m.custom ? Theme.BLUE : m.npu ? new Color(0xFFC46B) : Theme.GREEN));
             nameRow.add(Box.createHorizontalGlue());
             body.add(nameRow);
             body.add(Box.createVerticalStrut(3));
             JLabel desc = UI.label(m.desc.isEmpty() ? m.id : m.desc, Theme.regular(11.5f), Theme.MUTED);
             body.add(desc);
             body.add(Box.createVerticalStrut(5));
-            JLabel size = UI.label((m.sizeText.isEmpty() ? "" : m.sizeText + " · ") + (m.ready() ? "已就绪" : "未下载"),
+            JLabel size = UI.label((m.sizeText.isEmpty() ? "" : m.sizeText + " · ") + (m.custom ? "本地导入可用" : (m.ready() ? "已就绪" : "未下载")),
                     Theme.medium(10.5f), m.ready() ? Theme.GREEN : Theme.MUTED);
             sizeLabel = size;
             body.add(size);
@@ -274,6 +484,31 @@ public class HomeScreen implements Page {
             add(right, BorderLayout.EAST);
 
             bindClick(cardClick, thumb, body, nameRow, name, desc, size);
+            if (m.custom) attachCustomMenu(this, thumb, body, nameRow, name, desc, size);
+        }
+
+        private void attachCustomMenu(Component... comps) {
+            JPopupMenu menu = new JPopupMenu();
+            JMenuItem rename = new JMenuItem("重命名显示名称…");
+            rename.addActionListener(e -> {
+                String n = (String) JOptionPane.showInputDialog(root, "输入新的模型显示名称（留空恢复文件名）",
+                        "重命名模型", JOptionPane.PLAIN_MESSAGE, null, null, m.title());
+                if (n == null) return;
+                Catalog.renameCustom(m, n);
+                refresh();
+            });
+            JMenuItem del = new JMenuItem("删除本地模型文件");
+            del.addActionListener(e -> {
+                int r = JOptionPane.showConfirmDialog(root, "从电脑删除本地模型文件 " + m.fileName + "？", "删除模型",
+                        JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+                if (r != JOptionPane.YES_OPTION) return;
+                try { Catalog.deleteCustom(m); refresh(); UI.toast(root, "已删除"); }
+                catch (Exception ex) { UI.toast(root, "删除失败：" + ex.getMessage()); }
+            });
+            JMenuItem open = new JMenuItem("打开模型所在目录");
+            open.addActionListener(e -> AppEnv.open(AppEnv.modelsDir));
+            menu.add(rename); menu.add(open); menu.addSeparator(); menu.add(del);
+            for (Component c : comps) if (c instanceof JComponent jc) jc.setComponentPopupMenu(menu);
         }
 
         private void bindClick(MouseAdapter adapter, Component... comps) {
@@ -286,7 +521,7 @@ public class HomeScreen implements Page {
         }
 
         void startDownload() {
-            if (progress >= 0) return;
+            if (progress >= 0 || m.custom) return;
             progress = 0;
             action.repaint();
             new Thread(() -> {
@@ -310,7 +545,7 @@ public class HomeScreen implements Page {
                     }));
                     SwingUtilities.invokeLater(() -> {
                         progress = -1;
-                        UI.toast(root, m.name + " 下载完成");
+                        UI.toast(root, m.title() + " 下载完成");
                         refresh();
                     });
                 } catch (Exception ex) {

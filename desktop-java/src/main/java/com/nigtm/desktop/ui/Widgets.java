@@ -221,8 +221,10 @@ public final class Widgets {
                         boolean sel = idx == selected;
                         if (sel) Theme.fillRound(g2, getWidth()/2-30, 7, 60, 30, 15, new Color(0x2B3050));
                         Color c = sel ? Theme.PRIMARY : (hover ? Theme.TEXT : Theme.MUTED);
-                        Icons.paint(g2, idx == 0 ? Icons.HOME : idx == 1 ? Icons.SPARK : Icons.GEAR,
-                                getWidth()/2 - 10, sel ? 12 : 13, 20, c, 1.8f);
+                        int icon = idx == 0 ? Icons.HOME : idx == 1 ? Icons.SPARK
+                                : idx == 2 ? Icons.GALLERY : idx == 3 ? Icons.HISTORY
+                                : idx == 4 ? Icons.GEAR : Icons.INFO;
+                        Icons.paint(g2, icon, getWidth()/2 - 10, sel ? 12 : 13, 20, c, 1.8f);
                         g2.setFont(Theme.medium(11f));
                         g2.setColor(c);
                         FontMetrics fm = g2.getFontMetrics();

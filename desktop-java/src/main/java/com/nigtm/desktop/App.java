@@ -16,12 +16,15 @@ import java.io.File;
 /** 程序入口；--shot 用于离屏渲染截图自测。 */
 public final class App {
     public static void main(String[] args) {
+        // Windows 上 Java 默认不读取系统代理，公告/更新/Civitai/模型下载需要它。
+        System.setProperty("java.net.useSystemProxies", "true");
         System.setProperty("awt.useSystemAAFontSettings", "on");
         System.setProperty("swing.aatext", "true");
         UI.applyGlobalDefaults();
         AppEnv.init();
         Prefs.load();
         Catalog.load();
+        com.nigtm.desktop.core.HistoryStore.load();
 
         SwingUtilities.invokeLater(() -> {
             MainWindow win = new MainWindow();
@@ -68,11 +71,15 @@ public final class App {
 
     private static void shoot(MainWindow win, File dir) {
         dir.mkdirs();
-        String[] names = {"home", "generate", "gallery", "settings"};
+        String[] names = {"home", "generate", "gallery", "history", "settings"};
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
             try {
                 SwingUtilities.invokeAndWait(() -> {
+                    if (idx == 1 && win.generateScreen.currentModel() == null) {
+                        java.util.List<com.nigtm.desktop.core.Catalog.Model> ready = com.nigtm.desktop.core.Catalog.readyModels();
+                        if (!ready.isEmpty()) win.openGenerate(ready.get(0));
+                    }
                     win.switchTo(idx);
                     win.validate();
                     win.repaint();

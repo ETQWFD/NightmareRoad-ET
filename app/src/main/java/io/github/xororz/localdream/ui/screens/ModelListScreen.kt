@@ -322,18 +322,21 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
     var hideGallery by remember { mutableStateOf(privacyPrefs.getBoolean("hide_gallery", false)) }
     var hideChat by remember { mutableStateOf(privacyPrefs.getBoolean("hide_chat", false)) }
     // et.280: Nightmare backend is the default image-generation provider on arm64.
+    // et.284: 32-bit devices must never default to (or show as enabled) the arm64-only
+    // Nightmare engine; doing so made the 32-bit switch look ON while generation ran
+    // the built-in core, which users reasonably reported as "32 位无法使用".
     val enginePrefs = remember { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
+    val nightmareAvailable = remember {
+        Build.SUPPORTED_ABIS?.any { it.equals("arm64-v8a", ignoreCase = true) } == true
+    }
     var useNightmareEngine by remember {
         mutableStateOf(
-            if (enginePrefs.contains(BackendService.PREF_NIGHTMARE_ENGINE)) {
+            nightmareAvailable && if (enginePrefs.contains(BackendService.PREF_NIGHTMARE_ENGINE)) {
                 enginePrefs.getBoolean(BackendService.PREF_NIGHTMARE_ENGINE, true)
             } else {
                 true
             }
         )
-    }
-    val nightmareAvailable = remember {
-        Build.SUPPORTED_ABIS.contains("arm64-v8a")
     }
     fun setGenerationEngine(useNightmare: Boolean) {
         if (useNightmare && !nightmareAvailable) {
@@ -2510,11 +2513,15 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                             ) {
                                 Text(
-                                    if (useNightmareEngine) "Nightmare 引擎（默认/已开启）" else "内置引擎",
+                                    when {
+                                        !nightmareAvailable -> "内置引擎（32 位设备自动使用）"
+                                        useNightmareEngine -> "Nightmare 引擎（默认/已开启）"
+                                        else -> "内置引擎"
+                                    },
                                     modifier = Modifier.weight(1f),
                                 )
                                 Switch(
-                                    checked = useNightmareEngine,
+                                    checked = nightmareAvailable && useNightmareEngine,
                                     enabled = nightmareAvailable,
                                     onCheckedChange = { setGenerationEngine(it) },
                                 )
@@ -5603,15 +5610,15 @@ suspend fun convertCustomModel(
         env["LD_LIBRARY_PATH"] = systemLibPaths
         env["DSP_LIBRARY_PATH"] = nativeDir
 
-        val processBuilder = ProcessBuilder(command).apply {
-            directory(File(nativeDir))
-            redirectErrorStream(true)
-            environment().putAll(env)
-        }
-
+        // et.284: 32 位设备同样可能没有执行位，统一走 EngineExec 可写目录回退。
         // et.28: the service now owns the conversion lifecycle; the converter
         // itself no longer toggles its own foreground service.
-        val process = processBuilder.start()
+        val process = io.github.xororz.localdream.utils.EngineExec.start(
+            context,
+            command,
+            File(nativeDir),
+            env,
+        )
 
         val convertTail = java.util.concurrent.ConcurrentLinkedDeque<String>()
         // Real success requires exitCode==0 AND the atomic "finished" marker AND

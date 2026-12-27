@@ -1147,13 +1147,15 @@ class BackendService : Service() {
             Log.d(TAG, "LD_LIBRARY_PATH=${env["LD_LIBRARY_PATH"]}")
             Log.d(TAG, "DSP_LIBRARY_PATH=${env["DSP_LIBRARY_PATH"]}")
 
-            val processBuilder = ProcessBuilder(command).apply {
-                directory(File(nativeDir))
-                redirectErrorStream(true)
-                environment().putAll(env)
-            }
-
-            val proc = processBuilder.start()
+            // et.284: 统一走 EngineExec：32 位 ROM 的 nativeLibraryDir 可能没有执行位，
+            // 且只读目录上 setExecutable() 会失败；必要时复制到应用可写目录再启动，
+            // 首次 exec 报 Permission denied 时也会自动重试一次。
+            val proc = io.github.xororz.localdream.utils.EngineExec.start(
+                this,
+                command,
+                File(nativeDir),
+                env,
+            )
             // et.30: clear stale exit code before starting a new engine so the
             // next crash is not confused with a previous 137.
             io.github.xororz.localdream.utils.EngineExitInfo.clear()
@@ -1179,7 +1181,7 @@ class BackendService : Service() {
             )
             // et.69: 给出可操作的中文原因，而不是笼统“无法连接8081”。
             val causeHint = when {
-                e.message?.contains("Permission") == true -> "引擎无执行权限，模型可能未下载完整"
+                e.message?.contains("Permission") == true -> "引擎无执行权限（已尝试复制到应用目录仍失败），请检查 32 位 ROM 是否限制应用目录执行"
                 e.message?.contains("Cannot run") == true || e.message?.contains("exec") == true -> "当前CPU/架构无法运行该引擎(SO缺失或架构不匹配)"
                 else -> "引擎未能在8081启动：模型可能未下载完整、SO缺失或架构不匹配，请检查模型文件"
             }

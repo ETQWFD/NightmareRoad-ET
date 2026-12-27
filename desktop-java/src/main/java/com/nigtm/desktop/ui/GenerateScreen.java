@@ -13,7 +13,7 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.List;
 
-/** 生成页：参数、真实引擎进度、实时预览与结果操作。 */
+/** 生成页：文生图 / 图生图、LoRA、参数、真实引擎进度、预览与历史落盘。 */
 public class GenerateScreen implements Page {
     private final MainWindow win;
     private final JPanel root = new JPanel(new BorderLayout());
@@ -25,20 +25,30 @@ public class GenerateScreen implements Page {
     private final Map<String, JComponent> aspectChips = new LinkedHashMap<>();
     private final Map<String, JComponent> resChips = new LinkedHashMap<>();
     private final Map<String, JComponent> samplerChips = new LinkedHashMap<>();
+    private final Map<String, JComponent> modeChips = new LinkedHashMap<>();
     private final Map<Integer, JComponent> countChips = new LinkedHashMap<>();
     private final Widgets.MSlider steps = new Widgets.MSlider(4, 50, 24);
     private final Widgets.MSlider cfg = new Widgets.MSlider(1, 20, 7);
-    private JLabel stepsVal, cfgVal;
+    private final Widgets.MSlider strength = new Widgets.MSlider(20, 85, 60);
+    private final Widgets.MSlider loraStrength = new Widgets.MSlider(10, 120, 80);
+    private final Widgets.MSlider controlStrength = new Widgets.MSlider(10, 150, 90);
+    private JLabel stepsVal, cfgVal, strengthVal, loraVal, loraLabel, initLabel, controlVal, controlSummary;
     private Widgets.MButton generateBtn;
-    private JPanel resultRow;
+    private JPanel resultRow, initSection;
+    private JComponent initThumb;
     private String aspect = "1:1";
     private int edge = 512;
     private String sampler = "dpm";
     private int count = 1;
+    private boolean img2img;
+    private Path initImage, controlImage, controlNet;
+    private BufferedImage initPreview;
+    private String loraFile = "";
     private Path lastOutput;
     private Catalog.Model model;
     private BufferedImage previewImage;
     private int progress = -1;
+    private volatile long activeSeed = -1;
 
     public GenerateScreen(MainWindow win) {
         this.win = win;
@@ -51,33 +61,159 @@ public class GenerateScreen implements Page {
         head.add(UI.title("生成"), BorderLayout.WEST);
         modelLabel = new JLabel("选择模型");
         modelLabel.setFont(Theme.medium(11f));
-        modelLabel.setForeground(Theme.MUTED);
+        modelLabel.setForeground(Theme.PRIMARY);
         modelLabel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        modelLabel.addMouseListener(new MouseAdapter() { public void mouseClicked(MouseEvent e) { win.switchTo(0); } });
+        modelLabel.setToolTipText("点击切换已就绪模型");
+        modelLabel.addMouseListener(new MouseAdapter() { public void mouseClicked(MouseEvent e) { chooseModel(); } });
         head.add(modelLabel, BorderLayout.EAST);
         head.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
         body.add(head);
+        body.add(Box.createVerticalStrut(9));
+
+        // 顶层模式：与手机版一致的「文生图 / 图生图（修图）」入口
+        JPanel modeRow = new JPanel(new GridLayout(1, 2, 8, 0));
+        modeRow.setOpaque(false);
+        modeRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        for (String m : new String[]{"txt2img", "img2img"}) {
+            JComponent c = optionChip(m.equals("txt2img") ? "文生图" : "图生图 · 修图", m.equals("txt2img"), () -> {
+                img2img = m.equals("img2img");
+                repaintChips(modeChips, m);
+                initSection.setVisible(img2img);
+                body.revalidate(); body.repaint();
+                preview.repaint();
+            });
+            modeChips.put(m, c);
+            modeRow.add(c);
+        }
+        body.add(modeRow);
         body.add(Box.createVerticalStrut(10));
 
         preview = new PreviewPanel();
-        preview.setPreferredSize(new Dimension(10, 276));
-        preview.setMaximumSize(new Dimension(Integer.MAX_VALUE, 280));
+        preview.setPreferredSize(new Dimension(10, 248));
+        preview.setMaximumSize(new Dimension(Integer.MAX_VALUE, 252));
         body.add(preview);
-        body.add(Box.createVerticalStrut(12));
+        body.add(Box.createVerticalStrut(10));
+
+        initSection = UI.vbox();
+        initSection.setOpaque(false);
+        JPanel initRow = new JPanel(new BorderLayout(8, 0));
+        initRow.setOpaque(false);
+        initRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 62));
+        initThumb = new JComponent() {
+            {
+                setPreferredSize(new Dimension(64, 60));
+                setMaximumSize(new Dimension(64, 60));
+                setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                addMouseListener(new MouseAdapter() { public void mouseClicked(MouseEvent e) { chooseInitImage(); } });
+            }
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = Theme.g2(g);
+                Theme.fillRound(g2, 0, 0, getWidth(), getHeight(), 12, Theme.CARD);
+                if (initPreview != null) UI.drawCover(g2, initPreview, 0, 0, getWidth(), getHeight(), 12);
+                else Icons.paint(g2, Icons.IMPORT, getWidth() / 2 - 10, getHeight() / 2 - 10, 20, Theme.MUTED, 1.7f);
+                g2.dispose();
+            }
+        };
+        initRow.add(initThumb, BorderLayout.WEST);
+        JPanel initRight = UI.vbox();
+        initLabel = UI.label("选择一张图片作为底图", Theme.medium(11.5f), Theme.TEXT);
+        initRight.add(initLabel);
+        initRight.add(Box.createVerticalStrut(2));
+        initRight.add(UI.label("sd-cli 会按重绘强度保留原图结构", Theme.regular(10f), Theme.MUTED));
+        initRight.add(Box.createVerticalStrut(5));
+        JPanel initBtns = UI.hbox();
+        Widgets.MButton pick = new Widgets.MButton("选择图片", Widgets.MButton.Kind.TONAL);
+        pick.setFont(Theme.bold(10.5f));
+        pick.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10));
+        pick.addActionListener(e -> chooseInitImage());
+        Widgets.MButton clear = new Widgets.MButton("清除", Widgets.MButton.Kind.GHOST);
+        clear.setFont(Theme.bold(10.5f));
+        clear.setBorder(BorderFactory.createEmptyBorder(5, 10, 5, 10));
+        clear.addActionListener(e -> { initImage = null; initPreview = null; initLabel.setText("选择一张图片作为底图"); initThumb.repaint(); preview.repaint(); });
+        initBtns.add(pick); initBtns.add(Box.createHorizontalStrut(6)); initBtns.add(clear); initBtns.add(Box.createHorizontalGlue());
+        initRight.add(initBtns);
+        initRow.add(initRight, BorderLayout.CENTER);
+        initSection.add(initRow);
+        initSection.add(Box.createVerticalStrut(4));
+        JPanel strengthRow = sliderRow("重绘", strength, v -> strengthVal.setText(String.format(Locale.ROOT, "%.2f", v / 100.0)));
+        strengthVal = (JLabel) strengthRow.getClientProperty("value");
+        strengthVal.setText(String.format(Locale.ROOT, "%.2f", strength.getValue() / 100.0));
+        initSection.add(strengthRow);
+        initSection.add(Box.createVerticalStrut(8));
+        initSection.setVisible(false);
+        body.add(initSection);
 
         body.add(section("提示词"));
         prompt = new UI.MTextArea("描述你想画的画面，中英文均可…");
         prompt.setRows(3);
-        prompt.setMaximumSize(new Dimension(Integer.MAX_VALUE, 76));
+        prompt.setMaximumSize(new Dimension(Integer.MAX_VALUE, 74));
         body.add(prompt);
-        body.add(Box.createVerticalStrut(8));
+        body.add(Box.createVerticalStrut(7));
 
         body.add(section("负面提示词"));
         negative = new UI.MTextArea("不希望出现的内容…");
         negative.setRows(2);
-        negative.setMaximumSize(new Dimension(Integer.MAX_VALUE, 56));
+        negative.setMaximumSize(new Dimension(Integer.MAX_VALUE, 52));
         body.add(negative);
-        body.add(Box.createVerticalStrut(12));
+        body.add(Box.createVerticalStrut(10));
+
+        // LoRA：真实通过 --lora-model-dir + <lora:name:weight> 传给 sd-cli
+        body.add(section("LoRA（可选）"));
+        JPanel loraRow = new JPanel(new BorderLayout(8, 0));
+        loraRow.setOpaque(false);
+        loraRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+        loraLabel = UI.label("不使用 LoRA", Theme.medium(12f), Theme.TEXT);
+        loraLabel.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        loraLabel.setToolTipText("点击选择已导入 LoRA 或导入新的 LoRA 文件");
+        loraLabel.addMouseListener(new MouseAdapter() { public void mouseClicked(MouseEvent e) { chooseLora(); } });
+        JPanel loraWrap = new JPanel(new BorderLayout()) {
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = Theme.g2(g);
+                Theme.fillRound(g2, 0, 0, getWidth() - 1, getHeight() - 1, 12, Theme.CARD);
+                Theme.drawRound(g2, 0, 0, getWidth() - 1, getHeight() - 1, 12, Theme.OUTLINE, 1f);
+                g2.dispose();
+            }
+        };
+        loraWrap.setOpaque(false);
+        loraWrap.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+        loraWrap.add(loraLabel, BorderLayout.CENTER);
+        loraWrap.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        loraWrap.addMouseListener(new MouseAdapter() { public void mouseClicked(MouseEvent e) { chooseLora(); } });
+        loraRow.add(loraWrap, BorderLayout.CENTER);
+        JComponent loraClear = iconAction(Icons.CLOSE, () -> setLora(""));
+        loraRow.add(loraClear, BorderLayout.EAST);
+        body.add(loraRow);
+        body.add(Box.createVerticalStrut(4));
+        JPanel loraSliderRow = sliderRow("权重", loraStrength, v -> loraVal.setText(String.format(Locale.ROOT, "%.2f", v / 100.0)));
+        loraVal = (JLabel) loraSliderRow.getClientProperty("value");
+        loraVal.setText(String.format(Locale.ROOT, "%.2f", loraStrength.getValue() / 100.0));
+        body.add(loraSliderRow);
+        body.add(Box.createVerticalStrut(8));
+
+        // ControlNet：官方 sd-cli 支持 --control-net / --control-image / --control-strength
+        body.add(section("ControlNet（可选）"));
+        JPanel cnBtns = new JPanel(new GridLayout(1, 2, 7, 0));
+        cnBtns.setOpaque(false);
+        cnBtns.setMaximumSize(new Dimension(Integer.MAX_VALUE, 32));
+        Widgets.MButton pickControlImage = new Widgets.MButton("选择控制图", Widgets.MButton.Kind.TONAL);
+        pickControlImage.setFont(Theme.bold(11f));
+        pickControlImage.addActionListener(e -> chooseControlImage());
+        Widgets.MButton pickControlNet = new Widgets.MButton("选择 ControlNet 模型", Widgets.MButton.Kind.TONAL);
+        pickControlNet.setFont(Theme.bold(11f));
+        pickControlNet.addActionListener(e -> chooseControlNet());
+        cnBtns.add(pickControlImage); cnBtns.add(pickControlNet);
+        body.add(cnBtns);
+        controlSummary = UI.label("未选择 · 控制图与 ControlNet 模型需成对使用", Theme.regular(10.5f), Theme.MUTED);
+        controlSummary.setBorder(BorderFactory.createEmptyBorder(5, 2, 0, 2));
+        controlSummary.setAlignmentX(Component.LEFT_ALIGNMENT);
+        body.add(controlSummary);
+        body.add(Box.createVerticalStrut(4));
+        JPanel cnSliderRow = sliderRow("控制", controlStrength,
+                v -> controlVal.setText(String.format(Locale.ROOT, "%.2f", v / 100.0)));
+        controlVal = (JLabel) cnSliderRow.getClientProperty("value");
+        controlVal.setText(String.format(Locale.ROOT, "%.2f", controlStrength.getValue() / 100.0));
+        body.add(cnSliderRow);
+        body.add(Box.createVerticalStrut(8));
 
         body.add(section("画幅"));
         JPanel aspectRow = new JPanel(new GridLayout(1, 5, 7, 0));
@@ -89,7 +225,7 @@ public class GenerateScreen implements Page {
             aspectRow.add(c);
         }
         body.add(aspectRow);
-        body.add(Box.createVerticalStrut(10));
+        body.add(Box.createVerticalStrut(9));
 
         body.add(section("清晰度"));
         JPanel resRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 0));
@@ -103,7 +239,7 @@ public class GenerateScreen implements Page {
             resRow.add(c);
         }
         body.add(resRow);
-        body.add(Box.createVerticalStrut(10));
+        body.add(Box.createVerticalStrut(9));
 
         body.add(section("采样器"));
         JPanel samplerBox = new JPanel(new GridLayout(2, 3, 7, 7));
@@ -117,16 +253,16 @@ public class GenerateScreen implements Page {
             samplerBox.add(c);
         }
         body.add(samplerBox);
-        body.add(Box.createVerticalStrut(12));
+        body.add(Box.createVerticalStrut(10));
 
         JPanel stepsRow = sliderRow("步数", steps, v -> stepsVal.setText(String.valueOf(v)));
         stepsVal = (JLabel) stepsRow.getClientProperty("value");
         body.add(stepsRow);
-        body.add(Box.createVerticalStrut(4));
+        body.add(Box.createVerticalStrut(3));
         JPanel cfgRow = sliderRow("CFG", cfg, v -> cfgVal.setText(String.valueOf(v)));
         cfgVal = (JLabel) cfgRow.getClientProperty("value");
         body.add(cfgRow);
-        body.add(Box.createVerticalStrut(10));
+        body.add(Box.createVerticalStrut(8));
 
         JPanel seedRow = UI.hbox();
         seedRow.setOpaque(false);
@@ -149,19 +285,19 @@ public class GenerateScreen implements Page {
         };
         seedWrap.setOpaque(false);
         seedWrap.add(seedField);
-        seedWrap.setPreferredSize(new Dimension(112, 32));
-        seedWrap.setMaximumSize(new Dimension(112, 32));
+        seedWrap.setPreferredSize(new Dimension(100, 32));
+        seedWrap.setMaximumSize(new Dimension(100, 32));
         seedRow.add(seedWrap);
         seedRow.add(Box.createHorizontalStrut(5));
         seedRow.add(iconAction(Icons.REFRESH, () -> seedField.setText(String.valueOf(new Random().nextInt(1_000_000_000)))));
-        seedRow.add(Box.createHorizontalStrut(14));
+        seedRow.add(Box.createHorizontalStrut(10));
         seedRow.add(UI.label("数量", Theme.medium(12f), Theme.MUTED));
-        seedRow.add(Box.createHorizontalStrut(6));
+        seedRow.add(Box.createHorizontalStrut(5));
         for (int n = 1; n <= 4; n++) {
             JComponent c = countChip(n);
             countChips.put(n, c);
             seedRow.add(c);
-            seedRow.add(Box.createHorizontalStrut(4));
+            seedRow.add(Box.createHorizontalStrut(3));
         }
         seedRow.add(Box.createHorizontalGlue());
         body.add(seedRow);
@@ -248,9 +384,11 @@ public class GenerateScreen implements Page {
                 g2.setFont(sel ? Theme.bold(11.5f) : Theme.medium(11.5f));
                 g2.setColor(sel ? Theme.ON_PRIMARY : Theme.MUTED);
                 FontMetrics fm = g2.getFontMetrics();
-                g2.drawString(text, (getWidth() - fm.stringWidth(text)) / 2, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+                String t = getText == null ? text : getText;
+                g2.drawString(t, (getWidth() - fm.stringWidth(t)) / 2, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
                 g2.dispose();
             }
+            String getText;
         };
         c.putClientProperty("sel", selected);
         return c;
@@ -266,8 +404,8 @@ public class GenerateScreen implements Page {
     private JComponent countChip(int n) {
         return new JComponent() {
             {
-                setPreferredSize(new Dimension(29, 30));
-                setMaximumSize(new Dimension(29, 30));
+                setPreferredSize(new Dimension(26, 30));
+                setMaximumSize(new Dimension(26, 30));
                 setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
                 addMouseListener(new MouseAdapter() {
                     public void mouseClicked(MouseEvent e) { count = n; repaintCount(); }
@@ -300,7 +438,7 @@ public class GenerateScreen implements Page {
         n.setPreferredSize(new Dimension(36, 20));
         row.add(n, BorderLayout.WEST);
         JLabel val = UI.label(String.valueOf(slider.getValue()), Theme.bold(12.5f), Theme.TEXT);
-        val.setPreferredSize(new Dimension(30, 20));
+        val.setPreferredSize(new Dimension(36, 20));
         val.setHorizontalAlignment(SwingConstants.RIGHT);
         row.add(val, BorderLayout.EAST);
         slider.setOnChange(onChange);
@@ -334,12 +472,146 @@ public class GenerateScreen implements Page {
     public void setModel(Catalog.Model m) {
         model = m;
         if (m == null) { modelLabel.setText("选择模型"); return; }
-        modelLabel.setText(m.name + " · " + (m.ready() ? "已就绪" : "未下载"));
+        modelLabel.setText(m.title() + " · " + (m.ready() ? "已就绪" : "未下载"));
         if (prompt != null && prompt.getText().isEmpty()) {
             prompt.setText(m.prompt == null ? "" : m.prompt);
             negative.setText(m.negative == null ? "" : m.negative);
         }
         preview.repaint();
+    }
+
+    public Catalog.Model currentModel() { return model; }
+
+    private void chooseModel() {
+        List<Catalog.Model> ready = Catalog.readyModels();
+        if (ready.isEmpty()) {
+            win.switchTo(0);
+            UI.toast(root, "还没有已下载模型，请先在模型页下载或导入");
+            return;
+        }
+        JPopupMenu menu = new JPopupMenu();
+        menu.setBackground(Theme.CARD);
+        for (Catalog.Model m : ready) {
+            JMenuItem it = new JMenuItem(m.title() + (m.ready() ? "  ·  已就绪" : "  ·  未下载"));
+            it.setFont(Theme.medium(12f));
+            it.addActionListener(e -> setModel(m));
+            menu.add(it);
+        }
+        menu.addSeparator();
+        JMenuItem go = new JMenuItem("去模型页选择 / 下载…");
+        go.addActionListener(e -> win.switchTo(0));
+        menu.add(go);
+        menu.show(modelLabel, 0, modelLabel.getHeight());
+    }
+
+    private void chooseInitImage() {
+        JFileChooser fc = new JFileChooser();
+        fc.setDialogTitle("选择图生图底图");
+        fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("图片 (PNG/JPG/WEBP/BMP)", "png", "jpg", "jpeg", "webp", "bmp"));
+        if (fc.showOpenDialog(root) != JFileChooser.APPROVE_OPTION) return;
+        try {
+            BufferedImage img = ImageIO.read(fc.getSelectedFile());
+            if (img == null) { UI.toast(root, "无法读取这张图片，请换 PNG/JPG"); return; }
+            initImage = fc.getSelectedFile().toPath();
+            initPreview = img;
+            initLabel.setText(initImage.getFileName() + " · " + img.getWidth() + "×" + img.getHeight());
+            // 按底图比例自动匹配画幅，减少变形
+            double r = img.getWidth() / (double) Math.max(1, img.getHeight());
+            String best = "1:1"; double bestD = 9;
+            for (String a : new String[]{"1:1", "3:4", "4:3", "9:16", "16:9"}) {
+                String[] p = a.split(":");
+                double d = Math.abs(r - Integer.parseInt(p[0]) / (double) Integer.parseInt(p[1]));
+                if (d < bestD) { bestD = d; best = a; }
+            }
+            aspect = best; repaintChips(aspectChips, best);
+            initThumb.repaint(); preview.repaint();
+        } catch (Exception ex) { UI.toast(root, "读取图片失败：" + ex.getMessage()); }
+    }
+
+    private void chooseControlImage() {
+        JFileChooser fc = new JFileChooser();
+        fc.setDialogTitle("选择 ControlNet 控制图（线稿 / 姿态 / 深度参考图）");
+        fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("图片 (PNG/JPG/WEBP/BMP)", "png", "jpg", "jpeg", "webp", "bmp"));
+        if (fc.showOpenDialog(root) != JFileChooser.APPROVE_OPTION) return;
+        setControlImage(fc.getSelectedFile().toPath());
+    }
+
+    private void setControlImage(Path path) {
+        controlImage = path;
+        refreshControlSummary();
+        if (path != null && controlNet == null) UI.toast(root, "已选控制图，还需选择 ControlNet 模型");
+    }
+
+    private void chooseControlNet() {
+        JFileChooser fc = new JFileChooser();
+        fc.setDialogTitle("选择 ControlNet 模型（.safetensors / .ckpt / .gguf）");
+        fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("ControlNet 模型", "safetensors", "ckpt", "gguf"));
+        if (fc.showOpenDialog(root) != JFileChooser.APPROVE_OPTION) return;
+        setControlNet(fc.getSelectedFile().toPath());
+    }
+
+    private void setControlNet(Path path) {
+        controlNet = path;
+        refreshControlSummary();
+        if (path != null && controlImage == null) UI.toast(root, "已选 ControlNet 模型，还需选择控制图");
+    }
+
+    private void refreshControlSummary() {
+        if (controlSummary == null) return;
+        if (controlImage == null && controlNet == null) {
+            controlSummary.setText("未选择 · 控制图与 ControlNet 模型需成对使用");
+            controlSummary.setForeground(Theme.MUTED);
+        } else {
+            String ci = controlImage == null ? "未选控制图" : controlImage.getFileName().toString();
+            String cn = controlNet == null ? "未选模型" : controlNet.getFileName().toString();
+            controlSummary.setText(ci + "  +  " + cn);
+            controlSummary.setForeground(controlImage != null && controlNet != null ? Theme.GREEN : Theme.GOLD);
+        }
+        controlSummary.repaint();
+    }
+
+    private void setLora(String file) {
+        loraFile = file == null ? "" : file;
+        if (loraFile.isBlank()) {
+            loraLabel.setText("不使用 LoRA");
+            loraLabel.setForeground(Theme.TEXT);
+        } else {
+            loraLabel.setText(Catalog.stripExt(Path.of(loraFile).getFileName().toString()));
+            loraLabel.setForeground(Theme.PRIMARY);
+        }
+        root.repaint();
+    }
+
+    private void chooseLora() {
+        Catalog.scanLoras();
+        JPopupMenu menu = new JPopupMenu();
+        menu.setBackground(Theme.CARD);
+        JMenuItem none = new JMenuItem("不使用 LoRA");
+        none.addActionListener(e -> setLora(""));
+        menu.add(none);
+        if (!Catalog.loras.isEmpty()) menu.addSeparator();
+        for (Catalog.Lora l : Catalog.loras) {
+            JMenuItem it = new JMenuItem(l.name + "  ·  " + l.sizeText());
+            it.addActionListener(e -> setLora(l.fileName));
+            menu.add(it);
+        }
+        menu.addSeparator();
+        JMenuItem imp = new JMenuItem("导入 LoRA 文件…");
+        imp.addActionListener(e -> importLoraFromChooser());
+        menu.add(imp);
+        menu.show(loraLabel, 0, loraLabel.getHeight());
+    }
+
+    private void importLoraFromChooser() {
+        JFileChooser fc = new JFileChooser();
+        fc.setDialogTitle("选择 LoRA 文件");
+        fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("LoRA (.safetensors/.pt/.ckpt)", "safetensors", "pt", "ckpt"));
+        if (fc.showOpenDialog(root) != JFileChooser.APPROVE_OPTION) return;
+        try {
+            Catalog.Lora l = Catalog.importLora(fc.getSelectedFile().toPath());
+            setLora(l.fileName);
+            UI.toast(root, "LoRA 已导入：" + l.name);
+        } catch (Exception ex) { UI.toast(root, "导入失败：" + ex.getMessage()); }
     }
 
     private int[] dims() {
@@ -353,10 +625,22 @@ public class GenerateScreen implements Page {
     }
 
     private void startGenerate() {
+        if (SdEngine.isRunning()) return;
         if (model == null) { win.switchTo(0); UI.toast(root, "请先选择一个模型"); return; }
-        if (!model.ready()) { UI.toast(root, "模型尚未下载"); return; }
+        if (!model.ready()) { UI.toast(root, "模型尚未下载"); win.switchTo(0); return; }
         String p = prompt.getText().trim();
         if (p.isEmpty()) { UI.toast(root, "请先输入提示词"); return; }
+        if (img2img && (initImage == null || !Files.isRegularFile(initImage))) {
+            UI.toast(root, "图生图请先选择一张底图"); return;
+        }
+        if (Catalog.loras.stream().noneMatch(l -> l.fileName.equals(loraFile))) loraFile = "";
+        if ((controlImage != null) != (controlNet != null)) {
+            UI.toast(root, "ControlNet 需要同时选择控制图和模型（或都清除）"); return;
+        }
+        if (controlImage != null && (!Files.isRegularFile(controlImage) || !Files.isRegularFile(controlNet))) {
+            UI.toast(root, "ControlNet 文件不存在，请重新选择"); return;
+        }
+
         SdEngine.Request r = new SdEngine.Request();
         r.model = model;
         r.prompt = p;
@@ -370,9 +654,31 @@ public class GenerateScreen implements Page {
         r.count = count;
         r.threads = Math.max(1, Integer.parseInt(Prefs.get("threads", String.valueOf(Runtime.getRuntime().availableProcessors()))));
         try { r.seed = seedField.getText().isBlank() ? -1 : Integer.parseInt(seedField.getText().trim()); } catch (Exception e) { r.seed = -1; }
+        if (img2img) {
+            r.initImage = initImage;
+            r.strength = strength.getValue() / 100.0;
+        }
+        if (!loraFile.isBlank()) {
+            r.lora = loraFile;
+            r.loraWeight = loraStrength.getValue() / 100.0;
+        }
+        if (controlImage != null && controlNet != null) {
+            r.controlImage = controlImage;
+            r.controlNet = controlNet;
+            r.controlStrength = controlStrength.getValue() / 100.0;
+        }
 
+        final String usedPrompt = p, usedNegative = r.negative, usedSampler = sampler, usedMode = img2img ? "img2img" : "txt2img";
+        final String usedLora = r.lora == null ? "" : r.lora;
+        final double usedLoraWeight = r.loraWeight, usedStrength = r.strength, usedCfg = r.cfg;
+        final String usedControlImage = r.controlImage == null ? "" : r.controlImage.toString();
+        final String usedControlNet = r.controlNet == null ? "" : r.controlNet.toString();
+        final double usedControlStrength = r.controlStrength;
+        final int usedSteps = r.steps, usedW = r.width, usedH = r.height, usedCount = r.count;
+        final Catalog.Model usedModel = model;
+        activeSeed = r.seed > 0 ? r.seed : -1;
         progress = 0;
-        previewImage = null;
+        previewImage = img2img ? initPreview : null;
         resultRow.setVisible(false);
         statusLabel.setForeground(Theme.MUTED);
         statusLabel.setText("引擎启动中…");
@@ -380,6 +686,7 @@ public class GenerateScreen implements Page {
         generateBtn.repaint();
         preview.repaint();
         SdEngine.generate(r, new SdEngine.Listener() {
+            public void onSeed(long seed) { activeSeed = seed; }
             public void onLog(String line) {
                 if (progress > 0) return;
                 SwingUtilities.invokeLater(() -> {
@@ -395,7 +702,10 @@ public class GenerateScreen implements Page {
                         if (img != null) previewImage = img;
                     } catch (Exception ignored) {}
                 }
-                SwingUtilities.invokeLater(() -> { preview.repaint(); statusLabel.setText("生成中 " + Math.max(1, percent) + "%"); });
+                SwingUtilities.invokeLater(() -> {
+                    preview.repaint();
+                    statusLabel.setText(percent >= 94 ? "正在解码输出图像…" : "生成中 " + Math.max(1, percent) + "%");
+                });
             }
             public void onFinish(List<Path> outputs) {
                 SwingUtilities.invokeLater(() -> {
@@ -404,18 +714,44 @@ public class GenerateScreen implements Page {
                         lastOutput = outputs.get(0);
                         try { previewImage = ImageIO.read(lastOutput.toFile()); } catch (Exception ignored) {}
                     }
+                    long seed0 = activeSeed;
+                    for (int i = 0; i < outputs.size(); i++) {
+                        HistoryStore.Entry e = new HistoryStore.Entry();
+                        e.file = outputs.get(i).toString();
+                        e.prompt = usedPrompt;
+                        e.negative = usedNegative;
+                        e.model = usedModel.id;
+                        e.modelName = usedModel.title();
+                        e.mode = usedMode;
+                        e.sampler = usedSampler;
+                        e.lora = usedLora;
+                        e.loraWeight = usedLoraWeight;
+                        e.strength = usedStrength;
+                        e.controlImage = usedControlImage;
+                        e.controlNet = usedControlNet;
+                        e.controlStrength = usedControlStrength;
+                        e.steps = usedSteps;
+                        e.cfg = usedCfg;
+                        e.width = usedW;
+                        e.height = usedH;
+                        e.seed = seed0 > 0 ? (int) (seed0 + i) : -1;
+                        e.ts = System.currentTimeMillis();
+                        HistoryStore.append(e);
+                    }
+                    if (win.historyScreen != null) win.historyScreen.reload();
                     statusLabel.setForeground(Theme.GREEN);
                     statusLabel.setText("完成 · 已保存到输出目录");
                     generateBtn.setText("开始生成");
                     resultRow.setVisible(true);
                     preview.repaint();
+                    UI.toast(root, "生成完成，已记录到历史");
                 });
             }
             public void onError(String msg) {
                 SwingUtilities.invokeLater(() -> {
                     progress = -1;
                     statusLabel.setForeground(Theme.RED);
-                    statusLabel.setText("失败：" + msg);
+                    statusLabel.setText(msg != null && msg.contains("已停止") ? "已停止" : "失败：" + msg);
                     generateBtn.setText("开始生成");
                     preview.repaint();
                 });
@@ -435,8 +771,78 @@ public class GenerateScreen implements Page {
         }
     }
 
+    /** 从历史记录恢复完整参数。 */
+    public void applyHistory(HistoryStore.Entry e) {
+        if (e == null) return;
+        Catalog.Model m = Catalog.byId(e.model);
+        if (m == null) m = Catalog.findByFile(Path.of(e.model == null ? "" : e.model).getFileName().toString());
+        setModel(m != null && m.ready() ? m : model);
+        prompt.setText(e.prompt == null ? "" : e.prompt);
+        negative.setText(e.negative == null ? "" : e.negative);
+        steps.setValue(e.steps > 0 ? e.steps : 20); stepsVal.setText(String.valueOf(steps.getValue()));
+        cfg.setValue((int) Math.round(e.cfg > 0 ? e.cfg : 7)); cfgVal.setText(String.valueOf(cfg.getValue()));
+        int ed = Math.max(e.width, e.height);
+        int pickEdge = 512;
+        for (int s : new int[]{512, 640, 768}) if (Math.abs(s - ed) <= Math.abs(pickEdge - ed)) pickEdge = s;
+        edge = pickEdge; repaintChips(resChips, String.valueOf(edge));
+        String ratio = "1:1";
+        if (e.width > 0 && e.height > 0) {
+            double r = e.width / (double) e.height;
+            double bestD = 9;
+            for (String a : new String[]{"1:1", "3:4", "4:3", "9:16", "16:9"}) {
+                String[] p = a.split(":");
+                double d = Math.abs(r - Integer.parseInt(p[0]) / (double) Integer.parseInt(p[1]));
+                if (d < bestD) { bestD = d; ratio = a; }
+            }
+        }
+        aspect = ratio; repaintChips(aspectChips, aspect);
+        sampler = e.sampler == null ? "dpm" : e.sampler;
+        repaintChips(samplerChips, sampler);
+        if (e.seed > 0) seedField.setText(String.valueOf(e.seed)); else seedField.setText("");
+        count = 1; repaintCount();
+        if (e.lora != null && !e.lora.isBlank() && Files.isRegularFile(AppEnv.lorasDir.resolve(e.lora))) {
+            setLora(e.lora);
+            int lw = (int) Math.round((e.loraWeight > 0 ? e.loraWeight : 0.8) * 100);
+            loraStrength.setValue(lw); loraVal.setText(String.format(Locale.ROOT, "%.2f", loraStrength.getValue() / 100.0));
+        }
+        boolean canInit = e.path() != null && Files.isRegularFile(e.path()) && "img2img".equals(e.mode);
+        if (canInit) {
+            try {
+                initPreview = ImageIO.read(e.path().toFile());
+                initImage = e.path();
+                initLabel.setText(initImage.getFileName() + " · 来自历史输出");
+            } catch (Exception ignored) {}
+        }
+        try {
+            controlImage = e.controlImage == null || e.controlImage.isBlank() ? null : Path.of(e.controlImage);
+            controlNet = e.controlNet == null || e.controlNet.isBlank() ? null : Path.of(e.controlNet);
+            if (controlImage != null && !Files.isRegularFile(controlImage)) controlImage = null;
+            if (controlNet != null && !Files.isRegularFile(controlNet)) controlNet = null;
+            if ((controlImage == null) != (controlNet == null)) { controlImage = null; controlNet = null; }
+        } catch (Exception ex) { controlImage = null; controlNet = null; }
+        controlStrength.setValue((int) Math.round((e.controlStrength > 0 ? e.controlStrength : 0.9) * 100));
+        controlVal.setText(String.format(Locale.ROOT, "%.2f", controlStrength.getValue() / 100.0));
+        refreshControlSummary();
+        img2img = canInit;
+        repaintChips(modeChips, img2img ? "img2img" : "txt2img");
+        initSection.setVisible(img2img);
+        int st = (int) Math.round((e.strength > 0 ? e.strength : 0.6) * 100);
+        strength.setValue(st); strengthVal.setText(String.format(Locale.ROOT, "%.2f", strength.getValue() / 100.0));
+        body.revalidate(); body.repaint(); preview.repaint();
+    }
+
     /** 自测入口：直接以当前模型开始一次生成。 */
     public void demoRun() { startGenerate(); }
+
+    public void setImg2ImgDemo(Path image) {
+        img2img = true;
+        repaintChips(modeChips, "img2img");
+        initImage = image;
+        try { initPreview = ImageIO.read(image.toFile()); } catch (Exception ignored) {}
+        if (initPreview != null) initLabel.setText(initImage.getFileName() + " · " + initPreview.getWidth() + "×" + initPreview.getHeight());
+        initSection.setVisible(true);
+        body.revalidate(); preview.repaint();
+    }
 
     @Override public JComponent root() { return root; }
 
@@ -468,7 +874,8 @@ public class GenerateScreen implements Page {
                 Icons.paint(g2, Icons.IMAGE, w / 2 - 17, h / 2 - 40, 34, new Color(0x4A4F78), 1.6f);
                 g2.setFont(Theme.medium(12.5f));
                 g2.setColor(Theme.MUTED);
-                String t = model == null ? "选择模型开始创作" : "输入提示词，点击开始生成";
+                String t = model == null ? "选择模型开始创作"
+                        : img2img ? "选择底图并输入修图提示词，点击开始生成" : "输入提示词，点击开始生成";
                 FontMetrics fm = g2.getFontMetrics();
                 g2.drawString(t, (w - fm.stringWidth(t)) / 2, h / 2 + 14);
             }

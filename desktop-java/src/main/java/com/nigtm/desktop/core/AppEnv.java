@@ -12,9 +12,11 @@ public final class AppEnv {
     public static Path dataDir;
     public static Path engineDir;
     public static Path modelsDir;
+    public static Path lorasDir;
     public static Path outputsDir;
     public static Path tmpDir;
-    public static String version = "4.0.4-desktop.1";
+    public static Path cacheDir;
+    public static String version = "4.1.0-desktop.1";
 
     public static void init() {
         try {
@@ -39,9 +41,11 @@ public final class AppEnv {
             if (Files.isDirectory(alt)) engineDir = alt;
         }
         modelsDir = dataDir.resolve("models");
+        lorasDir = dataDir.resolve("loras");
         outputsDir = dataDir.resolve("outputs");
         tmpDir = dataDir.resolve("tmp");
-        for (Path p : List.of(dataDir, modelsDir, outputsDir, tmpDir)) {
+        cacheDir = dataDir.resolve("cache");
+        for (Path p : List.of(dataDir, modelsDir, lorasDir, outputsDir, tmpDir, cacheDir)) {
             try { Files.createDirectories(p); } catch (IOException ignored) {}
         }
         Path versionFile = appDir.resolve("version.txt");

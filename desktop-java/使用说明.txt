@@ -1,43 +1,58 @@
-NIGTM 桌面版 4.0.4（desktop.1）
+NIGTM 桌面版 4.1.0（desktop.1）
 ================================
 把手机版 NIGTM 的界面与本地出图能力搬到 Windows，原生窗口，不是模拟器。
 
 启动
 ----
 双击 NIGTM.exe。首次启动会在 %APPDATA%\NIGTM 建立数据目录。
+已内置 JRE 21 与官方 stable-diffusion.cpp 完整 CPU 引擎，无需另装 Java。
 
 模型
 ----
-“模型”页列出 37 个可在 CPU 上运行的 SD1.5 模型：
-· 点“下载”走 HuggingFace，失败自动切 hf-mirror 与 ModelScope 国内源；
-· 模型卡片任意位置都可点，不必非要点小按钮；
-· 支持断点续传，2GB 文件中断后再次点击会接着下；
-· 下完变成“使用”，点卡片或“使用”都能进生成页。
+“模型”页内置 37 个 CPU 模型，另支持：
+· 点“导入模型”选择本地 .safetensors / .ckpt / .gguf（直接复制到模型目录并校验）；
+· 点“导入LoRA”添加 .safetensors / .pt / .ckpt 文件，生成页可调权重；
+· 点“在线模型”填 Civitai 模型版本 ID（如 128713）或 .safetensors 直链下载；
+  Civitai 走 1 字节 Range 源探测，401/429 自动换源，API Key 只发 civitai.com；
+· 自定义模型卡片右键可重命名、打开所在目录、删除；
+· 内置模型支持断点续传，HF / hf-mirror / ModelScope 国内源依次回退。
 NPU 模型是手机端专用，电脑版 CPU 引擎不支持，会显示锁定说明。
 
 生成
 ----
-提示词支持中英文；画幅 1:1 / 3:4 / 4:3 / 9:16 / 16:9；
-清晰度 512 / 640 / 768；采样器 6 种；步数、CFG、种子、数量可调。
-生成时实时显示 proj 预览帧（不依赖额外 TAESD 模型），完成后自动保存到：
-%APPDATA%\NIGTM\outputs
-可点“保存图片”另存，或“目录”打开输出文件夹。
+顶部两种模式：文生图 / 图生图（修图）。
+· 图生图点“选择图片”选底图，可调重绘强度（--init-img / --strength）；
+· LoRA 点击选择已导入文件，可调权重，通过 --lora-model-dir 与 <lora:名称:权重> 传入引擎；
+· ControlNet 可选控制图（线稿/姿态/深度）+ ControlNet 模型 + 控制强度，
+  通过 --control-net / --control-image / --control-strength 传入完整引擎；
+· 点击右上角“选择模型”可随时切换任何已就绪模型；
+· 画幅 1:1 / 3:4 / 4:3 / 9:16 / 16:9；清晰度 512 / 640 / 768；
+  6 种采样器、步数、CFG、种子、1~4 张连出；
+· 生成时实时显示 proj 预览帧（不依赖额外 TAESD 模型），完成后自动保存到
+  %APPDATA%\NIGTM\outputs，并写入「历史」页；
+· 历史页可点击原图、复用全部参数、删除记录与文件；重启不丢。
 
-设置
-----
-模型/输出目录、CPU 线程数、缓存清理、版本信息。
+社区与设置
+----------
+社区页：作品网格、懒加载、本地缓存，缩略图默认模糊保护（设置里可开关）。
+设置页：模型/LoRA/输出目录、临时文件与缩略图缓存清理、CPU 线程数、
+       引擎路径检测、最新公告、检查桌面版更新、开源仓库与官网入口。
 
 技术
 ----
-界面：Java 21 + Swing 手绘 Material 组件（无第三方 UI 库）
-引擎：stable-diffusion.cpp（sd-cli.exe / ggml*.dll，MIT License）
+界面：Java 17+ + Swing 手绘 Material 组件（无第三方 UI 库）
+引擎：stable-diffusion.cpp 完整 CPU 版（sd-cli.exe / stable-diffusion.dll / ggml*.dll）
 运行时：Eclipse Temurin JRE 21（GPLv2 + Classpath Exception）
+注意：电脑版没有 Windows 的 QNN/Hexagon NPU、OpenCL GPU、Anima DiT 或手机 .mnn 专属包实现，
+      模型页会如实标注，不会把 CPU 兼容模式伪装成 NPU。
 
 数据目录
 --------
-%APPDATA%\NIGTM\models    模型
-%APPDATA%\NIGTM\outputs   成品图
-%APPDATA%\NIGTM\tmp       预览帧/临时文件
-%APPDATA%\NIGTM\config.json 设置
+%APPDATA%\NIGTM\models       模型
+%APPDATA%\NIGTM\loras        LoRA
+%APPDATA%\NIGTM\outputs      成品图
+%APPDATA%\NIGTM\tmp          预览帧/临时文件
+%APPDATA%\NIGTM\history.json 本地生成历史
+%APPDATA%\NIGTM\config.json  设置
 
 卸载程序不会删除作品与模型；需要彻底清理时手动删除上述目录。
