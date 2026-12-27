@@ -111,8 +111,8 @@
     <string name="gate_npu_dit">需要骁龙 8 至尊版（SM8750）及以上 NPU、64 位、Android 12+。</string>
     <string name="gate_npu_anima">需要骁龙 8 Gen2（SM8550）及以上 NPU、64 位、Android 12+。</string>
     <string name="gate_npu_sdxl">需要骁龙 8 Gen3（SM8650）及以上 NPU。</string>
-    <string name="gate_npu_vendor">该模型的 NPU 加速仅支持高通骁龙 NPU；本机检测到 %1$s 芯片，无法调用其 NPU（即使是高配/Android 16 也是如此，属硬件差异，非软件问题）。请改用 SD1.5 模型，并可在“高级设置”里开启 GPU(OpenCL) 或用 CPU 出图。</string>
-    <string name="gate_ram">运行内存不足：约需 %1$s，本机总内存 %2$s。</string>
+    <string name="gate_npu_vendor">该模型包绑定了高通 Hexagon NPU 加速，本机检测到 %1$s 芯片，无法直接运行这一份 NPU 专用包（天玑 9000/天玑 9400、麒麟、Exynos 都没有 Hexagon）。本机的 SD1.5 / SDXL CPU·GPU 模型可正常下载和使用，天玑高端机型会自动走 OpenCL(Mali) 或 CPU 出图。</string>
+    <string name="gate_ram">运行内存不足：建议 %1$s 以上，本机总内存 %2$s（已为系统预留 2GB 换算余量仍不足）。</string>
     <string name="gate_storage">存储空间不足：需 %1$s，仅剩 %2$s。</string>
     <string name="download_block_lowstorage">该模型约需 %1\$s 剩余存储空间，但模型目录所在空间仅剩 %2\$s。请先清理/移出文件腾出空间再下载。</string>
     <string name="download_model">下载模型</string>
@@ -755,9 +755,9 @@
     <string name="restore_no_models">还没有可用模型，请先下载一个 SD1.5 模型。</string>
     <string name="restore_go_download">去下载</string>
     <string name="restore_not_supported">该模型暂不支持修图。</string>
-    <string name="content_restriction">内容限制</string>
-    <string name="content_restriction_desc">开启时拦截包含违禁词的提示词；关闭则直通，不追加任何词。</string>
-    <string name="content_restriction_confirm_off">关闭后将不再做本地违禁词过滤，生成内容由你自行负责，请遵守当地法律。</string>
+    <string name="content_restriction">AI 内容限制（原作者安全审核）</string>
+    <string name="content_restriction_desc">默认开启：使用原作者的 safety_checker.mnn 对生成结果做图像审核；关闭后不审核图像。</string>
+    <string name="content_restriction_confirm_off">关闭后将不再使用原作者 safety_checker 审核生成结果，生成内容由你自行负责，请遵守当地法律。</string>
     <string name="content_blocked_warning">你的描述包含敏感内容，开启内容限制时无法生成，请修改描述或关闭限制。</string>
     <string name="conversion_not_cpu_package">这不是 CPU（MNN）支持包，而是原版/NPU 权重包。转换器在读取 CLIP 张量（cond_stage_model…）时就失败了，说明该文件不是可直接转成 CPU 模型的 SD1.5 结构。\n请改用 CPU Models 列表里已转换好的安装包（含 .mnn 文件），或到 NPU Models 使用对应的 NPU 包。\n详情：%1$s（exitCode=%2$d）</string>
 </resources>

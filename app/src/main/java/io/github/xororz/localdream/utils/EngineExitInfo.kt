@@ -21,6 +21,18 @@ object EngineExitInfo {
         timestampMs = 0
     }
 
+    /**
+     * et.285: only trust an exit code that was recorded AFTER this generation
+     * attempt started. A previous intentional stop (SIGTERM=143) or an old
+     * LMKD kill must never be attributed to the current request.
+     */
+    fun isFreshFor(modelId: String?, sinceMs: Long): Boolean {
+        val code = lastExitCode
+        if (code == 0 || timestampMs < sinceMs) return false
+        val mid = modelId ?: return true
+        return lastModelId.isBlank() || lastModelId == mid
+    }
+
     /** Human-readable mapping for engine exit codes. */
     fun describe(code: Int): String = when (code) {
         137 -> "engine exited code=137 (SIGKILL/OOM, system killed the process)"

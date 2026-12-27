@@ -2683,7 +2683,8 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                     item {
                         val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
                         var contentRestricted by remember {
-                            mutableStateOf(prefs.getBoolean("content_restricted", false))
+                            // et.285: 默认开启，行为对齐原作者 filter 版的 safety_checker。
+                            mutableStateOf(prefs.getBoolean("content_restricted", true))
                         }
                         var showConfirmDisable by remember { mutableStateOf(false) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -5128,8 +5129,61 @@ suspend fun extractNpuModel(
         onByteProgress(extractedBytesAtomic.get(), totalCompressedBytes, 1f)
 
         if (modelId != "upscaler_anime" && modelId != "upscaler_realistic") {
-            val npuCustomFile = File(modelDir, "npucustom")
-            npuCustomFile.createNewFile()
+            // et.285: 不再无条件写 npucustom。之前任何 zip（包括 CPU/MNN 包、
+            // SDXL 包、甚至不完整的压缩包）都会被标成 SD1.5 NPU，导致用户从
+            // 外网导入 HyperSpireV5 这类包时以 sd15npu 启动并报 Backend start failed。
+            // 按解压后的真实文件布局决定标记，并在启动前把缺失项说清楚。
+            fun nonEmpty(name: String) = File(modelDir, name).let { it.isFile && it.length() > 0L }
+            val markers = listOf(
+                "SDXL", "ANIMA", "ANIMA_DIT", "ZIMAGE", "KLEIN", "QWEN_IMAGE_2_1",
+            ).filter { File(modelDir, it).exists() }
+            val hasNpuCore = nonEmpty("unet.bin") && nonEmpty("vae_decoder.bin")
+            val hasCpuCore = nonEmpty("unet.mnn") && nonEmpty("vae_decoder.mnn")
+            val hasGguf = modelDir.listFiles()?.any { it.isFile && it.name.endsWith(".gguf", true) } == true
+            val hasSafetensors = modelDir.listFiles()?.any { it.isFile && it.name.endsWith(".safetensors", true) } == true
+            when {
+                markers.isNotEmpty() -> {
+                    // SDXL / Anima / DiT 包的标记文件已经能决定后端类型，保留即可。
+                    if (hasNpuCore || hasCpuCore) {
+                        Log.i("NpuModelExtract", "Imported package markers=$markers npuCore=$hasNpuCore cpuCore=$hasCpuCore")
+                    } else if (hasGguf || hasSafetensors) {
+                        throw Exception(
+                            "这个压缩包只有 DiT 权重文件（.gguf/.safetensors），缺少对应文本编码器/VAE。请解压后通过“导入 DiT 权重”逐个添加，或下载带完整文件的 DiT 模型包。",
+                        )
+                    } else {
+                        throw Exception(
+                            "模型包不完整（检测到 ${markers.joinToString("/")} 标记，但缺少 unet.bin/vae_decoder.bin 或 unet.mnn/vae_decoder.mnn）。请重新下载完整压缩包。",
+                        )
+                    }
+                }
+                hasNpuCore -> {
+                    if (nonEmpty("clip.mnn") || nonEmpty("clip_v2.mnn")) {
+                        File(modelDir, "npucustom").createNewFile()
+                    } else {
+                        throw Exception("模型包不完整：有 unet.bin/vae_decoder.bin，但缺少 clip.mnn 或 clip_v2.mnn 文本编码器。请重新下载完整压缩包。")
+                    }
+                }
+                hasCpuCore -> {
+                    val missing = listOf("tokenizer.json", "pos_emb.bin", "token_emb.bin")
+                        .filter { !nonEmpty(it) }
+                    val hasClip = nonEmpty("clip_v2.mnn") || nonEmpty("clip_2.mnn") || nonEmpty("clip.mnn")
+                    if (missing.isEmpty() && hasClip) {
+                        // 直接可用的 CPU/MNN 布局；scanCustomModels 的 hasSd15CpuLayout 会识别。
+                    } else {
+                        throw Exception(
+                            "CPU/MNN 模型包不完整：缺少 " +
+                                (missing + if (hasClip) emptyList() else listOf("clip_v2.mnn")).joinToString("、") +
+                                "。请重新下载完整包，或改用单文件 .safetensors 走“添加自定义模型”。",
+                        )
+                    }
+                }
+                hasGguf || hasSafetensors -> throw Exception(
+                    "这是 DiT/单文件权重包（.safetensors/.gguf），不是 SD1.5 QNN 压缩包。请在“导入 DiT 权重”或“添加自定义模型”里导入。",
+                )
+                else -> throw Exception(
+                    "无法识别的模型压缩包：缺少 unet.bin/vae_decoder.bin（QNN 包）或 unet.mnn/vae_decoder.mnn（CPU 包）。请确认下载的是完整的模型 zip，而不是源码/网页压缩包。",
+                )
+            }
             // 目录 id 与用户输入不同（如与内置重名自动加后缀）时保留显示名。
             val displayName = modelName.trim()
             if (displayName.isNotEmpty() && displayName != modelId) {
@@ -5448,6 +5502,17 @@ suspend fun convertCustomModel(
         withContext(Dispatchers.Main) {
             onStart()
             onProgress(context.getString(R.string.preparing_model))
+        }
+
+        withContext(Dispatchers.Main) {
+            onProgress(context.getString(R.string.preparing_model))
+        }
+
+        // et.285: 复制/转换前先验证源文件，避免无效 .ckpt/网页/DiT 权重
+        // 复制几 GB 后原生转换器只甩一句 Invalid safetensors header length。
+        val probe = io.github.xororz.localdream.utils.ModelFileProbe.probeUri(context, fileUri)
+        if (!probe.isSd15) {
+            throw Exception(io.github.xororz.localdream.utils.ModelFileProbe.messageFor(probe))
         }
 
         val modelsDir = io.github.xororz.localdream.utils.Storage.modelsDir(context)

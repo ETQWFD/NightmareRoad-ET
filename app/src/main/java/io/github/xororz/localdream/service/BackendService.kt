@@ -223,6 +223,7 @@ class BackendService : Service() {
         val width: Int,
         val height: Int,
         val listenOnAll: Boolean,
+        val safetyChecker: Boolean = true,
     )
 
     private var wakeLock: android.os.PowerManager.WakeLock? = null
@@ -306,7 +307,9 @@ class BackendService : Service() {
         val listenOnAll = getSharedPreferences("app_prefs", MODE_PRIVATE)
             .getBoolean("listen_on_all_addresses", false) ||
             RemoteHostService.isRunning.value
-        return BackendConfig(modelId, backendType, width, height, listenOnAll)
+        val safetyChecker = getSharedPreferences("app_prefs", MODE_PRIVATE)
+            .getBoolean("content_restricted", true)
+        return BackendConfig(modelId, backendType, width, height, listenOnAll, safetyChecker)
     }
 
     // Declares the desired backend and converges to it. Cancels any pending
@@ -946,9 +949,19 @@ class BackendService : Service() {
             if (File(modelsDir, "V_PRED").exists()) {
                 command += "--use_v_pred"
             }
-            // et.258: 不再向后端传 --safety_checker。模型自带的 NSFW 检查
-            // （safety_checker.mnn）默认强制关闭；软件内内容限制开关只做本地
-            // 违禁词过滤，不依赖模型审核。
+            // et.285: 恢复原作者 LocalDream 的图像安全审核语义。设置里的
+            // “AI 内容限制”默认开启，底层使用原作者 filter 版的
+            // safety_checker.mnn（MNN），由后端逐张检查生成结果；
+            // 不再使用自写关键词黑名单拦截提示词。
+            if (config.safetyChecker && backendType != BACKEND_TYPE_UPSCALER) {
+                val checker = ensureSafetyCheckerFile()
+                if (checker != null) {
+                    command += listOf("--safety_checker", checker.absolutePath)
+                    Log.i(TAG, "Safety checker enabled: ${checker.absolutePath} (${checker.length()} bytes)")
+                } else {
+                    Log.w(TAG, "Safety checker requested but asset is unavailable; continuing without it")
+                }
+            }
             // SDXL and Anima are the large formats that benefit from per-stage
             // load/release. They share the same backend --lowram flag but keep
             // separate UI toggles so each can opt in independently.
@@ -1190,6 +1203,24 @@ class BackendService : Service() {
         }
     }
 
+    /**
+     * et.285: copy the upstream author's safety_checker.mnn asset into filesDir
+     * once. Returns null when the APK variant carries no checker asset.
+     */
+    private fun ensureSafetyCheckerFile(): File? {
+        val out = File(filesDir, "safety_checker.mnn")
+        if (out.exists() && out.length() > 1_000_000L) return out
+        return runCatching {
+            val size = assets.openFd("safety_checker.mnn").length
+            if (size <= 1_000_000L) return null
+            assets.open("safety_checker.mnn").use { input ->
+                out.outputStream().use { output -> input.copyTo(output) }
+            }
+            out.setReadable(true, true)
+            if (out.length() > 1_000_000L) out else null
+        }.onFailure { Log.w(TAG, "copy safety_checker.mnn failed", it) }.getOrNull()
+    }
+
     private fun startMonitorThread(
         proc: Process,
         modelId: String,
@@ -1200,18 +1231,35 @@ class BackendService : Service() {
             // et.131: drain stderr on its own thread. If the engine writes a lot
             // to stderr and nobody reads it, the 64KB pipe buffer fills and the
             // engine blocks on write() -> appears hung / gets SIGTERM (code=143).
+            // Keep the last native log lines (stdout + stderr) so a startup crash
+            // reports the real reason instead of a bare "connection refused".
+            val tail = java.util.concurrent.ConcurrentLinkedDeque<String>()
+            val logLock = Any()
+            var engineLogRef: java.io.File? = null
+            fun rememberLine(line: String) {
+                tail.addLast(line)
+                while (tail.size > 60) tail.pollFirst()
+            }
             val stderrDrainer = Thread {
                 runCatching {
                     proc.errorStream.bufferedReader().use { r ->
-                        while (r.readLine() != null) { /* drain & discard */ }
+                        var line: String?
+                        while (r.readLine().also { line = it } != null) {
+                            val text = line ?: continue
+                            Log.w(TAG, "Backend stderr: $text")
+                            synchronized(logLock) {
+                                rememberLine("stderr: $text")
+                                runCatching { engineLogRef?.appendText("stderr: $text\n") }
+                            }
+                            runCatching { io.github.xororz.localdream.cloud.LogHub.log(
+                                io.github.xororz.localdream.cloud.LogHub.Category.ENGINE,
+                                "stderr: ${text.take(300)}",
+                            ) }
+                        }
                     }
                 }
             }.apply { isDaemon = true; name = "engine-stderr" }
             stderrDrainer.start()
-            // Keep the last native log lines so a startup crash (e.g. a missing
-            // model file or a failed driver dlopen) reports the real reason
-            // instead of a bare "connection refused / exit code".
-            val tail = java.util.concurrent.ConcurrentLinkedDeque<String>()
 
             // Persist the engine run to filesDir so the diagnostic exporter can
             // attach it later. Every line + exit code are flushed; failures here
@@ -1229,9 +1277,10 @@ class BackendService : Service() {
                     }
                 }
             }.getOrNull()
+            engineLogRef = engineLog
 
             fun appendEngine(line: String) = runCatching {
-                engineLog?.appendText(line + "\n")
+                synchronized(logLock) { engineLog?.appendText(line + "\n") }
             }
 
             val exitCode = try {
@@ -1242,8 +1291,7 @@ class BackendService : Service() {
                         Log.i(TAG, "Backend: $line")
                         line?.let {
                             appendEngine(it)
-                            tail.addLast(it)
-                            while (tail.size > 40) tail.pollFirst()
+                            rememberLine(it)
                         }
                         if (++n % 20 == 0) {
                             runCatching { io.github.xororz.localdream.utils.EngineMemoryStats.sample() }
@@ -1272,6 +1320,7 @@ class BackendService : Service() {
             // we didn't intentionally stop it; a torn-down or superseded process
             // exiting is expected and must not poison the shared backendState.
             if (isLiveCrash(proc)) {
+                io.github.xororz.localdream.utils.EngineExitInfo.record(exitCode, modelId)
                 val detail = tail.joinToString(" / ").takeLast(600)
                 // et.242：高端天玑走 OpenCL 时，个别 Mali 驱动仍会 SIGSEGV(139)。
                 // 记一次 gpu_unstable，后续生成自动回 CPU，用户不用卸载重装。
@@ -1375,10 +1424,13 @@ class BackendService : Service() {
 
                 Log.i(TAG, "process end, code: ${proc.exitValue()}")
                 runCatching {
-                    io.github.xororz.localdream.utils.EngineExitInfo.record(proc.exitValue(), servingModelId.value ?: "")
+                    // et.285: intentional stops must NOT overwrite EngineExitInfo;
+                    // otherwise the next request sees a stale 143 and blames it for
+                    // its own timeout. Only a live crash in the monitor records here.
                     io.github.xororz.localdream.cloud.LogHub.log(
                         io.github.xororz.localdream.cloud.LogHub.Category.ENGINE,
-                        io.github.xororz.localdream.utils.EngineExitInfo.describe(proc.exitValue()),
+                        "Engine stopped intentionally: " +
+                            io.github.xororz.localdream.utils.EngineExitInfo.describe(proc.exitValue()),
                     )
                 }
                 runCatching {

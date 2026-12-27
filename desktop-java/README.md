@@ -1,4 +1,4 @@
-# NIGTM 桌面版（4.1.0-desktop.1）
+# NIGTM 桌面版（4.2.0-desktop.1）
 
 手机版 NightmareRoad-ET 的电脑端实现：Java 手绘手机比例界面 + 官方 `stable-diffusion.cpp` 完整 CPU 引擎（`sd-cli` + `stable-diffusion.dll`）。
 
@@ -30,13 +30,13 @@ jar --create --file build/NIGTM.jar --main-class com.nigtm.desktop.App \
 ```
 NIGTM.exe            # launcher.c 编译的 Windows 启动器（内置 JRE）
 NIGTM.jar            # 本目录 Java 程序 + assets
-version.txt          # 4.1.0-desktop.1
+version.txt          # 4.2.0-desktop.1
 engine/              # 官方 sd-cli.exe + stable-diffusion.dll + ggml*.dll + VC runtime
 runtime/             # 内置 JRE 21（Windows）
 使用说明.txt
 ```
 
-解压 `NIGTM-Desktop-4.1.0-Portable.zip` 后直接运行 `NIGTM.exe`。首次启动自动创建 `%APPDATA%\NIGTM\{models,loras,outputs}`。
+解压 `NIGTM-Desktop-4.2.0-Portable.zip` 后直接运行 `NIGTM.exe`。首次启动自动创建 `%APPDATA%\NIGTM\{models,loras,outputs}`。
 
 ## 自测
 

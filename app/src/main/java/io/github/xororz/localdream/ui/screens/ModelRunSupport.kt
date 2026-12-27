@@ -91,12 +91,16 @@ internal suspend fun checkBackendHealth(
     backendState: StateFlow<BackendService.BackendState>,
     servingModelId: StateFlow<String?>,
     expectedModelId: String,
+    timeoutMs: Long = 240_000L,
     onHealthy: () -> Unit,
     onUnhealthy: (detail: String?) -> Unit,
 ) = withContext(Dispatchers.IO) {
     try {
         val startTime = System.currentTimeMillis()
-        val timeoutDuration = 60000
+        // et.285: 60s was shorter than a real cold load of SDXL/Qwen DiT and
+        // produced a misleading English "Backend start failed" while the engine
+        // was still happily mapping weights. Caller picks 240s / 360s.
+        val timeoutDuration = timeoutMs
         // Poll fast while the backend is likely just starting, then back off:
         // model loading takes seconds to minutes, so hammering every 100 ms
         // for the whole window is pointless.
@@ -131,8 +135,13 @@ internal suspend fun checkBackendHealth(
                 ownErrorStreak = 0
 
                 if (System.currentTimeMillis() - startTime > timeoutDuration) {
+                    val detail = lastErrorDetail ?: (
+                        "引擎加载超时：已等待 ${timeoutDuration / 1000} 秒仍未就绪。" +
+                            "首次加载大模型可能需要更久，请保持前台后重试；" +
+                            "若多次失败，请查看 engine_*.log 末行（模型包与芯片/驱动不匹配时会在此报错）。"
+                    )
                     withContext(Dispatchers.Main) {
-                        onUnhealthy(lastErrorDetail)
+                        onUnhealthy(detail)
                     }
                     break
                 }

@@ -239,15 +239,8 @@ class LanImageService : Service() {
             io.github.xororz.localdream.util.MinorSafety.blockReason(prompt)?.let {
                 throw IOException(it)
             }
-            // et.38: honor the same on-device content-restriction toggle as the app UI.
-            // OFF by default => the LAN API applies no filtering/injection at all.
-            val restrictedOn = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-                .getBoolean("content_restricted", false)
-            if (restrictedOn) {
-                val hit = io.github.xororz.localdream.utils.ContentFilter.containsBlocked(prompt)
-                    ?: io.github.xororz.localdream.utils.ContentFilter.containsBlocked(negativePrompt)
-                if (hit != null) throw IOException("content restricted")
-            }
+            // et.285: 与原版一致，图像审核由后端 safety_checker 负责，
+            // 局域网接口不再用关键词拦截提示词。
             val out = ArrayList<String>(n)
             repeat(n) {
                 out.add(generateOne(prompt, negativePrompt, steps, cfg, width, height, seed, sampler, initImageBase64, denoiseStrength))

@@ -2201,6 +2201,7 @@ fun ModelRunScreen(
                 backendState = BackendService.backendState,
                 servingModelId = BackendService.servingModelId,
                 expectedModelId = modelId,
+                timeoutMs = if (model?.isDit == true) 360_000L else 240_000L,
                 onHealthy = {
                     isCheckingBackend = false
                     backendReady = true
@@ -2781,25 +2782,8 @@ fun ModelRunScreen(
                                         val needEnglish = model?.isDit != true
                                         val rawPrompt = promptField.text
                                         val rawNegative = negativePromptField.text
-                                        // et.31/38: content restriction check (OFF by default;
-                                        // only when the user explicitly turns it ON).
-                                        val restrictedOn = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-                                            .getBoolean("content_restricted", false)
-                                        if (restrictedOn) {
-                                            val hit = io.github.xororz.localdream.utils.ContentFilter
-                                                .containsBlocked(rawPrompt)
-                                                ?: io.github.xororz.localdream.utils.ContentFilter
-                                                    .containsBlocked(rawNegative)
-                                            if (hit != null) {
-                                                Toast.makeText(
-                                                    context,
-                                                    context.getString(R.string.content_blocked_warning),
-                                                    Toast.LENGTH_LONG,
-                                                ).show()
-                                                isRunning = false
-                                                return@launch
-                                            }
-                                        }
+                                        // et.285: 图像审核改由后端 --safety_checker 完成，
+                                        // 与原作者 filter 版行为一致，不再拦截提示词文本。
                                         // Full-sentence Chinese->English tags (online
                                         // MT with offline fallback) done on this IO
                                         // dispatcher; DiT models take Chinese natively.

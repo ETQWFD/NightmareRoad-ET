@@ -155,21 +155,7 @@ fun RestoreScreen(
                     memWarnBypass = false
                     busy = true
                     msg = null
-                    // et.31/38: content restriction check (OFF by default;
-                    // only when the user explicitly turns it ON).
-                    val restrictedOn = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-                        .getBoolean("content_restricted", false)
-                    if (restrictedOn) {
-                        val hit = io.github.xororz.localdream.utils.ContentFilter
-                            .containsBlocked(prompt)
-                            ?: io.github.xororz.localdream.utils.ContentFilter
-                                .containsBlocked(negative)
-                        if (hit != null) {
-                            msg = context.getString(R.string.content_blocked_warning)
-                            busy = false
-                            return@Button
-                        }
-                    }
+                    // et.285: 关键词黑名单已移除；图像审核由后端 safety_checker 完成。
                     io.github.xororz.localdream.utils.BatteryOptimization.ensureIgnoring(context)
                     scope.launch {
                         runCatching {

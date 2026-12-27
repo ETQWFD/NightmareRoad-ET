@@ -11,9 +11,9 @@ public final class Theme {
     public static final Color SURFACE = new Color(0x171A30);
     public static final Color CARD = new Color(0x1C2038);
     public static final Color CARD_HI = new Color(0x252A49);
-    public static final Color PRIMARY = new Color(0xF3E2C4);
-    public static final Color GOLD = new Color(0xFFD27A);
-    public static final Color ON_PRIMARY = new Color(0x141226);
+    public static final Color PRIMARY = new Color(0xAAC7FF);
+    public static final Color GOLD = new Color(0x8FB7FF);
+    public static final Color ON_PRIMARY = new Color(0x0A305F);
     public static final Color TEXT = new Color(0xECEAF6);
     public static final Color MUTED = new Color(0x9C9AB8);
     public static final Color OUTLINE = new Color(0x2C3050);

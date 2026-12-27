@@ -14,7 +14,7 @@ import java.util.stream.Stream;
 
 /** 设置页：目录、线程、社区保护、公告/更新与引擎信息。 */
 public class SettingsScreen implements Page {
-    public static final int DESKTOP_VERSION_CODE = 12;
+    public static final int DESKTOP_VERSION_CODE = 13;
     private final JPanel root = new JPanel(new BorderLayout());
     private final JPanel body = UI.vbox();
     private final JLabel threadsVal = UI.label("", Theme.bold(12.5f), Theme.TEXT);

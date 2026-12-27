@@ -16,7 +16,7 @@ public final class AppEnv {
     public static Path outputsDir;
     public static Path tmpDir;
     public static Path cacheDir;
-    public static String version = "4.1.0-desktop.1";
+    public static String version = "4.2.0-desktop.1";
 
     public static void init() {
         try {

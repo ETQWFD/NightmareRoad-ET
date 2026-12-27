@@ -144,8 +144,9 @@ object DeviceCapabilities {
             cpuInfoField("Hardware"),
         ).joinToString(" ") { it.orEmpty() }.lowercase()
 
-        // SM8750 / SM8750-AB / qcom sm8650 ...
-        var part = Regex("sm\\D{0,2}(\\d{4})").find(hay)?.groupValues?.get(1)?.toIntOrNull()
+        // SM8750 / SM8750-AB / qcom sm8650 / QCS8550 / QCM8550 (原作者
+        // alpha.10 4268815：QCS/QCM 也是 SM8550 同代 v73 HTP，之前正则只认 SM)。
+        var part = Regex("(?:sm|qcs|qcm)\\D{0,2}(\\d{4})").find(hay)?.groupValues?.get(1)?.toIntOrNull()
 
         // Honor / OPPO / realme 等 ROM 经常把 Build.SOC_MODEL 留空，只在
         // ro.board.platform 里暴露高通内部代号（pineapple/sun/kalama/taro…）。
@@ -566,15 +567,21 @@ object DeviceCapabilities {
             if (isDit && !isAnimaDit && !canRunDit()) return REASON_NPU_DIT
             if (isSdxl && !canRunSdxlNpu()) return REASON_NPU_SDXL
         }
-        // DiT + 8B 文本编码器实际要吃 12GB 以上；只看 total 会放过 12GB 机器，
-        // 一生成就被 LMK/lowmemorykiller 杀掉（表现为“每次生成都闪退”）。
-        if (isDit) {
-            val total = totalRamBytes(context)
-            val avail = availRamBytes(context)
-            if (total < ramRequiredBytes) return REASON_RAM
-            if (avail > 0 && avail < ramRequiredBytes * 0.70) return REASON_RAM
+        // et.285: 16GB 手机（以及 12GB 标称机）在 Android 里 totalMem 往往
+        // 只有 15.2/11.3GiB，严格按 16GiB/12GiB 比较会把真机误判成“设备受限”；
+        // 可用内存也是实时波动值，用户刚清完后台仍被 70% 阈值拦住。改为按
+        // 物理总内存留 2GiB 系统/厂商换算余量，且不再用瞬时 availMem 做硬门禁
+        //（真 OOM 由后端日志/系统 LMK 决定，界面不再提前吓退）。
+        val total = totalRamBytes(context)
+        val required = ramRequiredBytes
+        if (required > 0) {
+            val tolerance = if (required >= 12L * 1024 * 1024 * 1024) {
+                2L * 1024 * 1024 * 1024
+            } else {
+                0L
+            }
+            if (total > 0 && total < required - tolerance) return REASON_RAM
         }
-        if (ramRequiredBytes > 0 && totalRamBytes(context) < ramRequiredBytes) return REASON_RAM
         if (storageRequiredBytes > 0 &&
             freeStorageBytes(context) < storageRequiredBytes
         ) return REASON_STORAGE

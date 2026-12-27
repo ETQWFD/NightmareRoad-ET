@@ -83,6 +83,9 @@ class BackgroundGenerationService : Service() {
 
     @Volatile
     private var cancelRequested = false
+    // et.285: 最近一次生成尝试开始的时间（runGeneration 内更新，外层 catch 读取），
+    // 用于过滤上一次引擎停止留下的过期退出码。
+    @Volatile private var lastAttemptWallMs: Long = 0L
 
     companion object {
         private const val CHANNEL_ID = "image_generation_channel"
@@ -250,17 +253,9 @@ class BackgroundGenerationService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-                .getBoolean("content_restricted", false)
-        ) {
-            val hit = io.github.xororz.localdream.utils.ContentFilter.containsBlocked(prompt)
-                ?: io.github.xororz.localdream.utils.ContentFilter.containsBlocked(negativePrompt)
-            if (hit != null) {
-                updateState(GenerationState.Error(getString(R.string.content_blocked_warning)))
-                stopSelf()
-                return START_NOT_STICKY
-            }
-        }
+        // et.285: 原作者 LocalDream 的做法是给后端传 --safety_checker，
+        // 对生成结果做图像审核（见 BackendService）；这里不再用关键词黑名单
+        // 拦截提示词，避免正常提示词被误杀。
         var width = data.getIntExtra("width", 512)
         var height = data.getIntExtra("height", 512)
         // Effective dimensions = target crop size for SDXL aspect-pad mode,
@@ -596,8 +591,11 @@ class BackgroundGenerationService : Service() {
             // et.130追加12: system-killed engine (SIGTERM 143, e.g. Adreno829
             // under memory pressure) — restart engine and resend SAME params, up to 2x.
             var sigtermRetries = 0
-
             attemptLoop@ while (true) {
+            // et.285: 本次尝试的起始时间。只信任此时间之后由 monitor 线程记录的
+            // 真实进程退出码，避免上一次 stopBackend 的 143/137 被张冠李戴到本次超时。
+            val attemptStartedAtMs = System.currentTimeMillis()
+            lastAttemptWallMs = attemptStartedAtMs
             try {
             val defaultNeg = "lowres, bad anatomy, bad hands, missing fingers, extra fingers, extra limbs, deformed, disfigured, mutated hands, extra arms, extra legs, extra eyes, ugly, worst quality"
             val effNegative = if (negativePrompt.contains("bad anatomy")) negativePrompt
@@ -669,22 +667,57 @@ class BackgroundGenerationService : Service() {
             // BackendService must NOT close the engine pipe or destroy the process —
             // fixes "Req Rcvd ... -> read interrupted by close() -> engine exited 143".
             io.github.xororz.localdream.service.BackendService.notifyGenerationStarted()
-            // et.73: engine startup can take 10-30s; poll 8081 every 1s up
-            // to 30s before surfacing "引擎未就绪". EditScreen now also
-            // starts BackendService first, so this poll waits for it.
+            // et.285: 首次加载不是固定的 30 秒。Qwen Image 2.1 / Z-Image / FLUX
+            // 等 8B 级 DiT 要加载/映射数 GB 权重，冷启动在真机上经常 60-180 秒；
+            // NPU SDXL 首次加载也可能超过 30 秒。按后端类型动态等待（总超时
+            // 与前台 ModelRunSupport.checkBackendHealth 保持一致），并在引擎
+            // 真正崩溃时立刻用后端返回的原生日志报错，而不是干等后说“模型损坏”。
             run {
                 val port = io.github.xororz.localdream.utils.EnginePort.activeEnginePort(this@BackgroundGenerationService)
+                val ditLike = engineBackendType in setOf(
+                    "qwen21", "zimage", "klein", "anima", "animadit", "iris", "krea2", "wan",
+                ) || (engineModelId?.contains("qwen") == true) ||
+                    (engineModelId?.contains("flux") == true) ||
+                    (engineModelId?.contains("zimage") == true)
+                val waitLimitMs = when {
+                    ditLike -> 360_000L           // DiT 大模型：最多 6 分钟冷加载
+                    engineBackendType != "sd15cpu" -> 240_000L // QNN NPU 包首次映射：4 分钟
+                    else -> 180_000L              // CPU/GPU MNN：3 分钟
+                }
+                val waitStart = System.currentTimeMillis()
                 var ok = false
-                repeat(30) { _ ->
+                var errStreak = 0
+                var engineErrorDetail: String? = null
+                while (System.currentTimeMillis() - waitStart < waitLimitMs) {
+                    val st = io.github.xororz.localdream.service.BackendService.backendState.value
+                    if (st is io.github.xororz.localdream.service.BackendService.BackendState.Error &&
+                        (st.modelId == null || st.modelId == engineModelId)
+                    ) {
+                        errStreak++
+                        engineErrorDetail = st.message
+                        if (errStreak >= 2) break
+                    } else {
+                        errStreak = 0
+                    }
                     runCatching {
                         java.net.Socket().use {
-                            it.connect(java.net.InetSocketAddress("127.0.0.1", port), 1500); ok = true
+                            it.connect(java.net.InetSocketAddress("127.0.0.1", port), 800)
+                            ok = true
                         }
                     }
-                    if (ok) return@repeat
-                    runCatching { Thread.sleep(1000) }
+                    if (ok) break
+                    runCatching { Thread.sleep(500) }
                 }
-                if (!ok) throw IOException("引擎启动失败：端口 $port 30秒内未就绪，模型文件可能损坏，请重新下载")
+                if (!ok) {
+                    val waitedSec = ((System.currentTimeMillis() - waitStart) / 1000).coerceAtLeast(1)
+                    if (errStreak >= 2 && !engineErrorDetail.isNullOrBlank()) {
+                        throw IOException(engineErrorDetail)
+                    }
+                    throw IOException(
+                        "引擎加载超时：${waitedSec}秒内端口 $port 尚未就绪。大模型首次加载/从外部存储映射较慢，" +
+                            "请保持前台再重试；若多次失败请查看引擎日志 engine_*.log 末行确认是否驱动/模型包不匹配。",
+                    )
+                }
             }
             // et.57: optional background music while generating.
             io.github.xororz.localdream.utils.BgmManager.start(this@BackgroundGenerationService)
@@ -1078,7 +1111,14 @@ class BackgroundGenerationService : Service() {
             if (cpuRetryDone) continue@attemptLoop
             break@attemptLoop
             } catch (e: Exception) {
-                val exitCode = io.github.xororz.localdream.utils.EngineExitInfo.lastExitCode
+                // et.285: 只认本次尝试开始后由 monitor 线程记录的真实退出码。
+                val exitCode = if (io.github.xororz.localdream.utils.EngineExitInfo
+                        .isFreshFor(engineModelId, attemptStartedAtMs)
+                ) {
+                    io.github.xororz.localdream.utils.EngineExitInfo.lastExitCode
+                } else {
+                    0
+                }
                 // et.56: engine threw std::bad_alloc mid-generation (e.g. QNN package
                 // built for 8gen2 running on 8 Elite / Android 17, HTP pool mismatch).
                 // This is NOT a 143/OOM-killer — the process is alive, just failed a big
@@ -1117,7 +1157,7 @@ class BackgroundGenerationService : Service() {
                             }
                             startService(ri)
                             var waited = 0L
-                            while (waited < 45_000L) {
+                            while (waited < 180_000L) {
                                 try { java.net.Socket("127.0.0.1", io.github.xororz.localdream.utils.EnginePort.activePort).use { break } }
                                 catch (_: Exception) { Thread.sleep(400); waited += 400 }
                             }
@@ -1153,7 +1193,7 @@ class BackgroundGenerationService : Service() {
                                 putExtra("backendType", engineBackendType)
                             })
                             var waited = 0L
-                            while (waited < 20_000L) {
+                            while (waited < 180_000L) {
                                 try {
                                     java.net.Socket("127.0.0.1", io.github.xororz.localdream.utils.EnginePort.activePort).use { break }
                                 } catch (_: Exception) { Thread.sleep(400); waited += 400 }
@@ -1191,7 +1231,7 @@ class BackgroundGenerationService : Service() {
                                     putExtra("width", attemptWidth); putExtra("height", attemptHeight)
                                 })
                             var waited = 0L
-                            while (waited < 60_000L) {
+                            while (waited < 180_000L) {
                                 try { java.net.Socket("127.0.0.1", io.github.xororz.localdream.utils.EnginePort.activePort).use { break } }
                                 catch (_: Exception) { Thread.sleep(500); waited += 500 }
                             }
@@ -1206,13 +1246,13 @@ class BackgroundGenerationService : Service() {
                 // fresh TCP connection the engine process is actually still alive, and
                 // killing+restarting it on these is exactly what caused the dense
                 // start/143 churn and mid-generation interruptions.
-                val engineDied = exitCode in setOf(137, 134, 139)
+                val engineDied = exitCode in setOf(137, 134, 139, 143)
                 // et.51: the CPU "降到384安全参数重试" must ONLY run on the CPU engine
                 // (sd15cpu) where 137 is plausibly memory pressure. On NPU/DiT backends a
                 // crash is NOT OOM (a 32GB NPU phone reported "内存不足" running Anything V5
                 // NPU) — applying the CPU 384 downgrade there is meaningless and misleading.
                 val isCpuBackend = engineBackendType == "sd15cpu"
-                if (engineDied && !isCpuBackend) {
+                if (engineDied && exitCode != 143 && !isCpuBackend) {
                     // NPU / DiT / other accelerator: report the REAL reason, never "内存不足".
                     val reason = when (exitCode) {
                         137 -> "NPU 引擎被系统结束(code=137)，可能是 NPU 驱动/模型不匹配"
@@ -1232,7 +1272,14 @@ class BackgroundGenerationService : Service() {
                     stopSelf()
                     break@attemptLoop
                 }
-                if (engineDied && exitCode == 143 && sigtermRetries < 2) {
+                if (engineDied && exitCode == 143) {
+                    if (sigtermRetries >= 2) {
+                        updateState(GenerationState.Error(
+                            "引擎被系统回收(code=143)，已自动重启重试 2 次仍失败。请保持应用在前台、关闭电池优化并加锁屏幕后重试；详见 engine_*.log。",
+                        ))
+                        stopSelf()
+                        break@attemptLoop
+                    }
                     // et.130追加12: 143 = system SIGTERM (memory/battery reclaim),
                     // not a model incompatibility. Restart engine and resend same params.
                     sigtermRetries++
@@ -1261,7 +1308,7 @@ class BackgroundGenerationService : Service() {
                     updateState(GenerationState.Progress(0f))
                     continue@attemptLoop
                 }
-                if (engineDied && !safeOomRetryDone) {
+                if (engineDied && exitCode != 143 && isCpuBackend && !safeOomRetryDone) {
                     safeOomRetryDone = true
                     // et.45-patch: tier-aware OOM retry. On extreme-low-end 32-bit devices we
                     // never escalate to 384/20 (that just OOMs again). If we are ALREADY at
@@ -1321,7 +1368,7 @@ class BackgroundGenerationService : Service() {
                             // Wait for the new engine to listen on 8081.
                             var waited = 0L
                             var ready = false
-                            while (waited < 45_000L) {
+                            while (waited < 180_000L) {
                                 try {
                                     java.net.Socket("127.0.0.1", io.github.xororz.localdream.utils.EnginePort.activePort).use { ready = true; break }
                                 } catch (_: Exception) {
@@ -1399,7 +1446,13 @@ class BackgroundGenerationService : Service() {
             } else {
                 Log.e("GenerationService", "generation error", e)
                 // et.51: do NOT blanket "内存不足". Use the real exit code / backend.
-                val code = io.github.xororz.localdream.utils.EngineExitInfo.lastExitCode
+                val code = if (io.github.xororz.localdream.utils.EngineExitInfo
+                        .isFreshFor(engineModelId, lastAttemptWallMs)
+                ) {
+                    io.github.xororz.localdream.utils.EngineExitInfo.lastExitCode
+                } else {
+                    0
+                }
                 val msg = when {
                     code == 137 && engineBackendType == "sd15cpu" ->
                         getString(R.string.err_engine_oom_killed)

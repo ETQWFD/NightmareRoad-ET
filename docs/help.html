@@ -55,7 +55,7 @@
 </div></header>
 <div class="wrap">
   <h1>Nightmare Road-ET 官方使用文档</h1>
-  <p class="sub">安卓端本地 AI 绘画（Stable Diffusion / Qwen Image / Anima DiT），离线出图、无云端上传。开发者：ET · 当前手机版 v4.0.8-et.284（build 358，包名 etc.github.ai）：新增 Qwen Image 2.1 Turbo（Q4_K_M，8 步 / CFG 1，官方与 hf-mirror 直链实测 200）和 Anima 2.9B（5.84GB 权重，配套文件逐项可达）；修掉新增大模型存储预检偏低、下到一半失败的问题。Civitai 下载新增独立管理面板（进度、取消、打开、复制路径），个人 API Key 只发 civitai.com、不发公共镜像。社区首屏预取改用与网格一致的 MirrorRequest + RGB565，缓存真正命中，弱网首屏明显加快；邮箱注册/登录集中到“邮箱登录 / 注册”，GitHub/Gitee 私人令牌单独放“云备份登录”，令牌框支持显示/隐藏、粘贴与清空；保存图片失败自动回退应用目录。电脑版 NIGTM Desktop 4.1.0 与服务端 1.9.1 已修复模型下载、预览查看和中文乱码。官网首页可直接下载。</p>
+  <p class="sub">安卓端本地 AI 绘画（Stable Diffusion / Qwen Image / Anima DiT），离线出图、无云端上传。开发者：ET · 当前手机版 v4.0.8-et.285（build 359，包名 etc.github.ai）：修复引擎启动超时/退出码误判、模型导入校验、16GB 设备受限误判与天玑/非骁龙 CPU·OpenCL 可用性；AI 限制改为原作者 safety_checker.mnn 图像审核；默认主题改蓝色/浅蓝色。保留 Qwen Image 2.1 Turbo（Q4_K_M，8 步 / CFG 1，官方与 hf-mirror 直链实测 200）和 Anima 2.9B（5.84GB 权重，配套文件逐项可达）；修掉新增大模型存储预检偏低、下到一半失败的问题。Civitai 下载新增独立管理面板（进度、取消、打开、复制路径），个人 API Key 只发 civitai.com、不发公共镜像。社区首屏预取改用与网格一致的 MirrorRequest + RGB565，缓存真正命中，弱网首屏明显加快；邮箱注册/登录集中到“邮箱登录 / 注册”，GitHub/Gitee 私人令牌单独放“云备份登录”，令牌框支持显示/隐藏、粘贴与清空；保存图片失败自动回退应用目录。电脑版 NIGTM Desktop 4.2.0 与服务端 1.9.1 已修复模型下载、预览查看和中文乱码。官网首页可直接下载。</p>
 
   <div class="card">
     <strong>快速开始三步：</strong>
@@ -196,7 +196,7 @@
     <ul>
       <li>官网首页：<a href="index.html">etc.tw.kg</a></li>
       <li>仓库 / Release：<a href="https://github.com/ETQWFD/NightmareRoad-ET">github.com/ETQWFD/NightmareRoad-ET</a></li>
-      <li>电脑版（Windows x64）v4.1.0 见 GitHub Releases 的 <code>desktop-v4.1.0</code>（<code>NIGTM-Desktop-4.1.0-Portable.zip</code>，约 66 MB，已内置 JRE 21 与官方 stable-diffusion.cpp 完整 CPU 引擎，解压运行 <code>NIGTM.exe</code>）：手机同款「模型 / 生成 / 社区 / 历史 / 设置」五页，支持本地 <code>.safetensors/.ckpt/.gguf</code> 与 LoRA 导入、Civitai 版本 ID / 直链下载、文生图与图生图、LoRA 权重、实时预览、历史参数复用、公告与更新检查。数据统一在 <code>%APPDATA%\NIGTM</code>；NPU 页手机专属模型如实加锁，不伪装成 NPU。</li>
+      <li>电脑版（Windows x64）v4.2.0 见 GitHub Releases 的 <code>desktop-v4.2.0</code>（<code>NIGTM-Desktop-4.2.0-Portable.zip</code>，约 66 MB，已内置 JRE 21 与官方 stable-diffusion.cpp 完整 CPU 引擎，解压运行 <code>NIGTM.exe</code>）：手机同款「模型 / 生成 / 社区 / 历史 / 设置」五页，支持本地 <code>.safetensors/.ckpt/.gguf</code> 与 LoRA 导入、Civitai 版本 ID / 直链下载、文生图与图生图、LoRA 权重、实时预览、历史参数复用、公告与更新检查。数据统一在 <code>%APPDATA%\NIGTM</code>；NPU 页手机专属模型如实加锁，不伪装成 NPU。</li>
     </ul>
     <p style="color:var(--mut);margin-top:10px">版权 / 开发者：ET（广东梅州）。应用外壳与安装程序版权归 ET；底层推理引擎遵循其各自开源许可（MNN / stable-diffusion.cpp 等）。</p>
   </div>
