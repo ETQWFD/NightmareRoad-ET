@@ -583,10 +583,15 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
     }
 
     val listedModels = if (remoteActive) remoteRepository.models else modelRepository.models
-    val cpuModels = remember(listedModels, pinnedIds) {
+    val hasQnnNpu = io.github.xororz.localdream.utils.DeviceCapabilities.hasQnnNpu()
+    val cpuModels = remember(listedModels, pinnedIds, hasQnnNpu) {
         // et.21: showInCpuTab rows are arm64 NPU/DiT models mirrored into the
         // CPU tab (locked on 32-bit); the original row stays in the NPU tab.
-        PinnedModels.sort(listedModels.filter { it.runOnCpu || it.showInCpuTab }, pinnedIds)
+        // et.287: 非 Hexagon 设备隐藏这些锁住的旗舰镜像，只留真实可跑的 CPU 模型。
+        PinnedModels.sort(
+            listedModels.filter { it.runOnCpu || (hasQnnNpu && it.showInCpuTab) },
+            pinnedIds,
+        )
     }
     val npuModels = remember(listedModels, pinnedIds) {
         // Exclude the CPU-tab mirror copies so each flagship model appears only
@@ -629,10 +634,14 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
     // 无 Hexagon 的设备（天玑/麒麟/Exynos/32 位）默认落在 CPU 页：
     // 之前会恢复上次停留的 NPU/DiT 页，用户一进来看到的全是锁，
     // 误以为“软件不能用”。CPU 页的 SD1.5 才是这些机器真实可跑的路径。
-    val startPage = if (!io.github.xororz.localdream.utils.DeviceCapabilities.hasQnnNpu()) 0 else lastViewedPage
+    // et.287: 天玑/麒麟/Exynos/旧骁龙/32 位没有高通 Hexagon NPU。
+    // 直接把 NPU / DiT 两个“只能看锁”的页签隐藏，只保留本机真实可跑的
+    // CPU/GPU MNN 模型页，避免用户点进 AnythingV5 却下到 QNN 包后启动失败。
+    val pageCount = if (hasQnnNpu) 3 else 1
+    val startPage = if (hasQnnNpu) lastViewedPage.coerceIn(0, 2) else 0
     val pagerState = rememberPagerState(
         initialPage = startPage,
-        pageCount = { 3 },
+        pageCount = { pageCount },
     )
 
     LaunchedEffect(pagerState.currentPage) {
@@ -640,13 +649,16 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
         preferences.edit { putInt("last_viewed_page", pagerState.currentPage) }
     }
 
-    // 2026-11：天玑/非骁龙设备没有 Hexagon NPU，NPU 包必然报“后端启动失败”。
-    // 直接把标签标成不可用，并在顶部给出该用哪个模型，避免用户反复下 NPU 包再闪退。
-    val tabTitles = listOf(
-        stringResource(R.string.cpu_models),
-        stringResource(R.string.npu_models),
-        stringResource(R.string.dit_models),
-    )
+    // 有 Hexagon 的骁龙保留 CPU / NPU / DiT 三页；其余设备只展示 CPU/GPU 页。
+    val tabTitles = if (hasQnnNpu) {
+        listOf(
+            stringResource(R.string.cpu_models),
+            stringResource(R.string.npu_models),
+            stringResource(R.string.dit_models),
+        )
+    } else {
+        listOf(stringResource(R.string.cpu_models))
+    }
 
     if (isSelectionMode) {
         BackHandler {
@@ -1960,6 +1972,22 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                             )
                         }
                     }
+                    if (page == 0 && !remoteActive && !hasQnnNpu) {
+                        item {
+                            Text(
+                                text = stringResource(
+                                    R.string.non_qnn_cpu_mode_note,
+                                    io.github.xororz.localdream.utils.DeviceCapabilities.vendorLabel(),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+
                     if (page == 0 && !remoteActive) {
                         item {
                             // Single "+" entry: tapping chooses between adding a
@@ -1998,6 +2026,14 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                                         onClick = {
                                             showAddMenu = false
                                             showCivitaiDialog = true
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.import_sdxl_mnn_zip)) },
+                                        leadingIcon = { Icon(Icons.Default.FolderOpen, null) },
+                                        onClick = {
+                                            showAddMenu = false
+                                            showCustomNpuModelDialog = true
                                         },
                                     )
                                 }
@@ -2134,18 +2170,20 @@ fun ModelListScreen(navController: NavController, modifier: Modifier = Modifier)
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 16.dp),
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                TabPageIndicator(
-                    // 标签有 CPU / NPU / DiT 三个，指示点必须跟着 pager 页数走；
-                    // 原来硬编码 2，导致第三个 DiT 页没有对应的点。
-                    pageCount = pagerState.pageCount,
-                    currentPage = pagerState.currentPage,
-                )
+            if (pagerState.pageCount > 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 16.dp),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    TabPageIndicator(
+                        // 标签有 CPU / NPU / DiT 三个，指示点必须跟着 pager 页数走；
+                        // 原来硬编码 2，导致第三个 DiT 页没有对应的点。
+                        pageCount = pagerState.pageCount,
+                        currentPage = pagerState.currentPage,
+                    )
+                }
             }
         }
     }
@@ -5139,6 +5177,14 @@ suspend fun extractNpuModel(
             ).filter { File(modelDir, it).exists() }
             val hasNpuCore = nonEmpty("unet.bin") && nonEmpty("vae_decoder.bin")
             val hasCpuCore = nonEmpty("unet.mnn") && nonEmpty("vae_decoder.mnn")
+            // et.287: SDXL MNN（Nightmare 最新 sdxlmnn 后端）与 SDXL QNN 的
+            // 判别：SDXL 有第二套 CLIP（clip_2.mnn / pos_emb_2.bin）。
+            val looksSdxlMnn = hasCpuCore &&
+                (nonEmpty("clip_2.mnn") || nonEmpty("clip_2.mnn.weight")) &&
+                (nonEmpty("pos_emb_2.bin") || nonEmpty("clip_2.mnn.weight"))
+            val looksSdxlQnn = hasNpuCore &&
+                (nonEmpty("clip_2.mnn") || nonEmpty("clip_2.mnn.weight"))
+            val hasQnnNpu = io.github.xororz.localdream.utils.DeviceCapabilities.hasQnnNpu()
             val hasGguf = modelDir.listFiles()?.any { it.isFile && it.name.endsWith(".gguf", true) } == true
             val hasSafetensors = modelDir.listFiles()?.any { it.isFile && it.name.endsWith(".safetensors", true) } == true
             when {
@@ -5157,8 +5203,14 @@ suspend fun extractNpuModel(
                     }
                 }
                 hasNpuCore -> {
-                    if (nonEmpty("clip.mnn") || nonEmpty("clip_v2.mnn")) {
-                        File(modelDir, "npucustom").createNewFile()
+                    if (!hasQnnNpu) {
+                        throw Exception(
+                            "这是高通 Hexagon NPU 专用包，本机芯片没有 Hexagon NPU，无法运行；请改下 SD1.5 CPU 模型，或导入 SDXL MNN 包走本机 CPU/GPU。",
+                        )
+                    }
+                    if (nonEmpty("clip.mnn") || nonEmpty("clip_v2.mnn") || looksSdxlQnn) {
+                        if (looksSdxlQnn) File(modelDir, "SDXL").createNewFile()
+                        if (!looksSdxlQnn) File(modelDir, "npucustom").createNewFile()
                     } else {
                         throw Exception("模型包不完整：有 unet.bin/vae_decoder.bin，但缺少 clip.mnn 或 clip_v2.mnn 文本编码器。请重新下载完整压缩包。")
                     }
@@ -5168,7 +5220,9 @@ suspend fun extractNpuModel(
                         .filter { !nonEmpty(it) }
                     val hasClip = nonEmpty("clip_v2.mnn") || nonEmpty("clip_2.mnn") || nonEmpty("clip.mnn")
                     if (missing.isEmpty() && hasClip) {
-                        // 直接可用的 CPU/MNN 布局；scanCustomModels 的 hasSd15CpuLayout 会识别。
+                        // 直接可用的 CPU/MNN 布局；SDXL 写 SDXL 标记走 sdxlmnn，
+                        // SD1.5 不写标记，交给 scanCustomModels 的 hasSd15CpuLayout 识别。
+                        if (looksSdxlMnn) File(modelDir, "SDXL").createNewFile()
                     } else {
                         throw Exception(
                             "CPU/MNN 模型包不完整：缺少 " +

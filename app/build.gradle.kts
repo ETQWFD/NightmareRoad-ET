@@ -61,8 +61,8 @@ android {
         // android.hardware.npu 的应用直接访问 NPU；荣耀 Magic9 Pro Max 等
         // 骁龙 8 Elite Gen 6 (SM8975 / HTP v85) 不声明时 QNN 会被调度器拒绝。
         targetSdk = 37
-        versionCode = 360
-        versionName = "4.0.8-et.286"
+        versionCode = 361
+        versionName = "4.0.8-et.287"
 
         // et.26: GitHub OAuth Device Flow client_id. Empty => device-flow entry
         // is shown disabled (no request, no fake login). Device flow needs no secret.

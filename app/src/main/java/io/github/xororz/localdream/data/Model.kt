@@ -669,6 +669,17 @@ data class Model(
                 hasCompleteSdxlPackage(modelDir)
         }
 
+        /**
+         * et.287: 非骁龙（天玑/麒麟/Exynos/32 位）设备自动走 MNN CPU/GPU 包。
+         * 只认真正的 sd15cpu 布局，旧版误下的 QNN 包（只有 unet.bin，没有
+         * unet.mnn）必须判为未安装，让用户重新下载可运行的 MNN 包，而不是
+         * 启动后才在原生引擎里报 "File not found: unet.mnn"。
+         */
+        fun isPrebuiltSd15CpuInstalled(context: Context, modelId: String): Boolean {
+            val dir = File(getModelsDir(context), modelId)
+            return hasCompleteSdPackage(dir, qnn = false) || hasSd15CpuLayout(dir)
+        }
+
         fun hasConvertedSd15Outputs(modelDir: File): Boolean {
             if (!modelDir.isDirectory) return false
             // et.282: 精简版转换后会删除 VAE 编码器（后端自动 --no_img2img），
@@ -1007,7 +1018,40 @@ class ModelRepository private constructor(private val context: Context) {
         )
     }
 
+    /**
+     * et.287: 旧版在天玑等非骁龙设备上把 CPU 包放在 `xxxcpu`，而 NPU 页签的
+     * `xxx` 却是跑不了的 QNN 包。现在非 Hexagon 设备统一改用 `xxx` 这个 ID
+     * 下载并运行 MNN 包；如果本机已经下过可用的 `xxxcpu` 包，就把它迁移到
+     * `xxx`，避免让用户白重下 1GB 多；旧的目标目录若只是坏掉的 QNN 包则清掉。
+     */
+    private fun migrateLegacyCpuInstalls() {
+        val modelsDir = Model.getModelsDir(context)
+        val pairs = listOf(
+            "anythingv5" to "anythingv5cpu",
+            "qteamix" to "qteamixcpu",
+            "cuteyukimix" to "cuteyukimixcpu",
+            "absolutereality" to "absoluterealitycpu",
+            "chilloutmix" to "chilloutmixcpu",
+        )
+        for ((targetId, legacyId) in pairs) {
+            val target = File(modelsDir, targetId)
+            val legacy = File(modelsDir, legacyId)
+            val legacyOk = Model.isPrebuiltSd15CpuInstalled(context, legacyId)
+            if (!legacyOk) continue
+            if (Model.isPrebuiltSd15CpuInstalled(context, targetId)) continue
+            runCatching {
+                if (target.exists()) target.deleteRecursively()
+                if (legacy.renameTo(target)) {
+                    Log.i("ModelRepository", "et.287 migrated legacy CPU model $legacyId -> $targetId")
+                }
+            }
+        }
+    }
+
     private fun initializeModels(): List<Model> {
+        if (!io.github.xororz.localdream.utils.DeviceCapabilities.hasQnnNpu()) {
+            migrateLegacyCpuInstalls()
+        }
         val customModels = scanCustomModels()
 
         val predefinedModels = mutableListOf<Model>().apply {
@@ -1028,14 +1072,14 @@ class ModelRepository private constructor(private val context: Context) {
             add(createCyberRealisticV10Model())
             add(createCyberRealisticV10Dmd2Model())
             add(createAnythingV5Model())
-            add(createAnythingV5ModelCPU())
+            if (io.github.xororz.localdream.utils.DeviceCapabilities.hasQnnNpu()) add(createAnythingV5ModelCPU())
             add(createQteaMixModel())
-            add(createQteaMixModelCPU())
+            if (io.github.xororz.localdream.utils.DeviceCapabilities.hasQnnNpu()) add(createQteaMixModelCPU())
             add(createAbsoluteRealityModel())
-            add(createAbsoluteRealityModelCPU())
+            if (io.github.xororz.localdream.utils.DeviceCapabilities.hasQnnNpu()) add(createAbsoluteRealityModelCPU())
             add(createCuteYukiMixModel())
-            add(createCuteYukiMixModelCPU())
-            add(createChilloutMixModelCPU())
+            if (io.github.xororz.localdream.utils.DeviceCapabilities.hasQnnNpu()) add(createCuteYukiMixModelCPU())
+            if (io.github.xororz.localdream.utils.DeviceCapabilities.hasQnnNpu()) add(createChilloutMixModelCPU())
             add(createChilloutMixModel())
             // Extra SD1.5 models (uncensored-friendly): raw checkpoint is
             // downloaded and converted to MNN on the device on first install,
@@ -1525,6 +1569,11 @@ class ModelRepository private constructor(private val context: Context) {
     }
 
     private fun createAnythingV5Model(): Model {
+        // et.287: 无 Hexagon NPU 的设备（天玑/麒麟/Exynos/旧骁龙/32 位）
+        // 直接下发同名的 MNN CPU/GPU 包，绝不下载后回退到缺 unet.mnn 的 QNN 包。
+        if (!io.github.xororz.localdream.utils.DeviceCapabilities.hasQnnNpu()) {
+            return createAnythingV5ModelCPU(idOverride = "anythingv5")
+        }
         val id = "anythingv5"
         val soc = getDeviceSoc()
         val suffix = Model.getChipsetSuffix(soc) ?: "min"
@@ -1547,11 +1596,11 @@ class ModelRepository private constructor(private val context: Context) {
         )
     }
 
-    private fun createAnythingV5ModelCPU(): Model {
-        val id = "anythingv5cpu"
+    private fun createAnythingV5ModelCPU(idOverride: String? = null): Model {
+        val id = idOverride ?: "anythingv5cpu"
         val fileUri = "xororz/sd-mnn/resolve/main/AnythingV5.zip"
 
-        val isDownloaded = Model.isModelDownloaded(context, id, false)
+        val isDownloaded = Model.isPrebuiltSd15CpuInstalled(context, id)
 
         return Model(
             id = id,
@@ -1570,6 +1619,11 @@ class ModelRepository private constructor(private val context: Context) {
     }
 
     private fun createQteaMixModel(): Model {
+        // et.287: 无 Hexagon NPU 的设备（天玑/麒麟/Exynos/旧骁龙/32 位）
+        // 直接下发同名的 MNN CPU/GPU 包，绝不下载后回退到缺 unet.mnn 的 QNN 包。
+        if (!io.github.xororz.localdream.utils.DeviceCapabilities.hasQnnNpu()) {
+            return createQteaMixModelCPU(idOverride = "qteamix")
+        }
         val id = "qteamix"
         val soc = getDeviceSoc()
         val suffix = Model.getChipsetSuffix(soc) ?: "min"
@@ -1590,10 +1644,10 @@ class ModelRepository private constructor(private val context: Context) {
         )
     }
 
-    private fun createQteaMixModelCPU(): Model {
-        val id = "qteamixcpu"
+    private fun createQteaMixModelCPU(idOverride: String? = null): Model {
+        val id = idOverride ?: "qteamixcpu"
         val fileUri = "xororz/sd-mnn/resolve/main/QteaMix.zip"
-        val isDownloaded = Model.isModelDownloaded(context, id, false)
+        val isDownloaded = Model.isPrebuiltSd15CpuInstalled(context, id)
 
         return Model(
             id = id,
@@ -1612,6 +1666,11 @@ class ModelRepository private constructor(private val context: Context) {
     }
 
     private fun createCuteYukiMixModel(): Model {
+        // et.287: 无 Hexagon NPU 的设备（天玑/麒麟/Exynos/旧骁龙/32 位）
+        // 直接下发同名的 MNN CPU/GPU 包，绝不下载后回退到缺 unet.mnn 的 QNN 包。
+        if (!io.github.xororz.localdream.utils.DeviceCapabilities.hasQnnNpu()) {
+            return createCuteYukiMixModelCPU(idOverride = "cuteyukimix")
+        }
         val id = "cuteyukimix"
         val soc = getDeviceSoc()
         val suffix = Model.getChipsetSuffix(soc) ?: "min"
@@ -1632,10 +1691,10 @@ class ModelRepository private constructor(private val context: Context) {
         )
     }
 
-    private fun createCuteYukiMixModelCPU(): Model {
-        val id = "cuteyukimixcpu"
+    private fun createCuteYukiMixModelCPU(idOverride: String? = null): Model {
+        val id = idOverride ?: "cuteyukimixcpu"
         val fileUri = "xororz/sd-mnn/resolve/main/CuteYukiMix.zip"
-        val isDownloaded = Model.isModelDownloaded(context, id, false)
+        val isDownloaded = Model.isPrebuiltSd15CpuInstalled(context, id)
 
         return Model(
             id = id,
@@ -1654,6 +1713,11 @@ class ModelRepository private constructor(private val context: Context) {
     }
 
     private fun createAbsoluteRealityModel(): Model {
+        // et.287: 无 Hexagon NPU 的设备（天玑/麒麟/Exynos/旧骁龙/32 位）
+        // 直接下发同名的 MNN CPU/GPU 包，绝不下载后回退到缺 unet.mnn 的 QNN 包。
+        if (!io.github.xororz.localdream.utils.DeviceCapabilities.hasQnnNpu()) {
+            return createAbsoluteRealityModelCPU(idOverride = "absolutereality")
+        }
         val id = "absolutereality"
         val soc = getDeviceSoc()
         val suffix = Model.getChipsetSuffix(soc) ?: "min"
@@ -1675,10 +1739,10 @@ class ModelRepository private constructor(private val context: Context) {
         )
     }
 
-    private fun createAbsoluteRealityModelCPU(): Model {
-        val id = "absoluterealitycpu"
+    private fun createAbsoluteRealityModelCPU(idOverride: String? = null): Model {
+        val id = idOverride ?: "absoluterealitycpu"
         val fileUri = "xororz/sd-mnn/resolve/main/AbsoluteReality.zip"
-        val isDownloaded = Model.isModelDownloaded(context, id, false)
+        val isDownloaded = Model.isPrebuiltSd15CpuInstalled(context, id)
 
         return Model(
             id = id,
@@ -1697,6 +1761,11 @@ class ModelRepository private constructor(private val context: Context) {
     }
 
     private fun createChilloutMixModel(): Model {
+        // et.287: 无 Hexagon NPU 的设备（天玑/麒麟/Exynos/旧骁龙/32 位）
+        // 直接下发同名的 MNN CPU/GPU 包，绝不下载后回退到缺 unet.mnn 的 QNN 包。
+        if (!io.github.xororz.localdream.utils.DeviceCapabilities.hasQnnNpu()) {
+            return createChilloutMixModelCPU(idOverride = "chilloutmix")
+        }
         val id = "chilloutmix"
         val soc = getDeviceSoc()
         val suffix = Model.getChipsetSuffix(soc) ?: "min"
@@ -1718,10 +1787,10 @@ class ModelRepository private constructor(private val context: Context) {
         )
     }
 
-    private fun createChilloutMixModelCPU(): Model {
-        val id = "chilloutmixcpu"
+    private fun createChilloutMixModelCPU(idOverride: String? = null): Model {
+        val id = idOverride ?: "chilloutmixcpu"
         val fileUri = "xororz/sd-mnn/resolve/main/ChilloutMix.zip"
-        val isDownloaded = Model.isModelDownloaded(context, id, false)
+        val isDownloaded = Model.isPrebuiltSd15CpuInstalled(context, id)
 
         return Model(
             id = id,

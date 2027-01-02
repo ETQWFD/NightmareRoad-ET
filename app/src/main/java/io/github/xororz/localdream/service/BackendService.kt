@@ -811,19 +811,23 @@ class BackendService : Service() {
             }
             val nightmareFile = File(nativeDir, NIGHTMARE_EXECUTABLE_NAME)
             val arm64 = Build.SUPPORTED_ABIS?.any { it.equals("arm64-v8a", ignoreCase = true) } == true
-            // Nightmare's latest backend handles sd15cpu/sd15npu/sdxl/sdxlmnn/
-            // anima/zimage/klein/qwen21. Our local "animadit" (single-file
-            // Anima DiT) is not a Nightmare type and its ABI 111 engine has no
-            // Anima kind, so that one model family stays on the built-in core;
-            // every other image type uses Nightmare by default.
+            // Nightmare's backend handles sd15cpu/sd15npu/sdxl/anima/zimage/
+            // klein/qwen21. Two types stay on the built-in local-dream core:
+            //  - "animadit": single-file Anima DiT, not a Nightmare type;
+            //  - "sdxlmnn": SDXL MNN (CPU/OpenCL GPU, used on MediaTek/Kirin/
+            //    Exynos and imported SDXL MNN zips). The packaged Nightmare
+            //    binary predates this type, while our built-in arm64 core
+            //    advertises and runs sdxlmnn — routing it here fixes imported
+            //    SDXL MNN models failing with "Invalid --type: sdxlmnn".
             val useNightmare = nightmareRequested && arm64 && nightmareFile.exists() &&
-                backendType != "animadit"
+                backendType != "animadit" && backendType != "sdxlmnn"
             if (nightmareRequested && !nightmareFile.exists()) {
                 Log.w(TAG, "Nightmare engine requested but not packaged for this ABI; using built-in core")
             }
             val executableFile = if (useNightmare) nightmareFile else File(nativeDir, EXECUTABLE_NAME)
             if (useNightmare) Log.i(TAG, "Using Nightmare backend: ${executableFile.absolutePath}")
             else if (backendType == "animadit") Log.i(TAG, "animadit uses built-in backend (Nightmare engine has no Anima kind)")
+            else if (backendType == "sdxlmnn") Log.i(TAG, "sdxlmnn uses built-in backend (SDXL MNN CPU/GPU)")
 
             // et.26: x86_64 native core is now packaged. On an x86_64 device the
             // system extracts lib/x86_64 and nativeLibraryDir already points at it,

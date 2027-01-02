@@ -773,4 +773,6 @@
     <string name="content_restriction_confirm_off">Disabling turns off the original safety_checker image review. You are responsible for the content you generate; please comply with local law.</string>
     <string name="content_blocked_warning">Your description contains blocked content. While content restriction is ON this cannot be generated. Please modify your prompt or turn off restriction.</string>
     <string name="conversion_not_cpu_package">This is not a CPU (MNN) package but a raw/NPU weight file. The converter already failed on CLIP tensors (cond_stage_model…), so it cannot be turned into a CPU model.\nUse a pre-converted package from CPU Models (with .mnn files), or use the matching NPU package.\nDetail: %1$s (exitCode=%2$d)</string>
+    <string name="non_qnn_cpu_mode_note">%1$s chip detected — using models and downloads that really run on this phone (CPU/GPU MNN). Qualcomm Hexagon-only NPU models are hidden.</string>
+    <string name="import_sdxl_mnn_zip">Import SDXL / MNN Model ZIP</string>
 </resources>
